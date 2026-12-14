@@ -123,7 +123,8 @@ def _ends(boxes, edges, clearance):
         x, y, w, h = boxes[key]
         dx, dy = _NORMAL[side]
         for slot, (_, i, terminal) in enumerate(sorted(group), 1):
-            fraction = slot/(len(group)+1)
+            port = edges[i].get("_to" if terminal else "_from")
+            fraction = port["offset"] if port else slot/(len(group)+1)
             px = x + (w if dx > 0 else 0) if dx else x + fraction*w
             py = y + (h if dy > 0 else 0) if dy else y + fraction*h
             anchor = (px, py)
@@ -208,11 +209,10 @@ def _shortest(grid, start, goal, source_axis, target_axis, occupancy, straight):
     raise ValueError("No orthogonal route connects the declared endpoints outside node boxes.")
 
 
-def route_edges(boxes, edges):
+def route_edges(boxes, edges, clearance=12.0):
     """Return orthogonal polylines in original edge order for layout() boxes."""
     if not edges:
         return []
-    clearance = 12.0
     ends = _ends(boxes, edges, clearance)
     grid = _visibility_grid(boxes, ends, clearance)
     xs, ys = grid[:2]

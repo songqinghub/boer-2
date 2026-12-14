@@ -1,6 +1,8 @@
 """Build and verify source-linked editable relationship diagrams."""
 
 import argparse
+from delivery import spec, viewport, inspect_file
+from semantics import compile_model, issue
 from collections import deque
 from hashlib import sha256
 import json
@@ -146,7 +148,11 @@ def prepare(model):
         sizes[key] = (max(132, longest * 10 + 36),
                       max(72, len(rows) * 23 + 32 + group_height))
     boxes = layout(nodes, edges, ranked, sizes)
-    return boxes, route_edges(boxes, edges), labels
+    try:
+        routes = route_edges(boxes, edges)
+    except ValueError:
+        routes = route_edges(boxes, edges, clearance=6.0)
+    return boxes, routes, labels
 
 
 def write_json(path, data):
@@ -186,26 +192,51 @@ def publish(staged, destination):
         lock.rmdir()
 
 
-def draw(model, destination, *, model_bytes=None):
-    boxes, paths, labels = prepare(model)
+def draw(model, destination, *, model_bytes=None, base=Path('.'), case=None):
+    settings=spec(case or {})
+    original = model
+    model = compile_model(original,base)
+    try:
+        boxes, paths, labels = prepare(model)
+    except ValueError as exc:
+        if 'route connects' not in str(exc):
+            raise
+        destination = Path(destination)
+        destination.mkdir(parents=True,exist_ok=True)
+        report = dict(status='partial', nodes=len(model['nodes']), edges=len(model.get('edges',[])),
+                      readback={'issues':[str(exc)]}, retained_model=original, science=model['_science'])
+        write_json(destination/'routing-failure.json',report)
+        return report
     edges = model.get("edges", [])
     svg, drawing = make_svg(model, boxes, paths, labels)
+    svg=viewport(svg,settings)
     try:
         ET.fromstring(svg)
     except ET.ParseError as exc:
         raise ValueError(f"Could not create a readable editable SVG: {exc}") from exc
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
-    raw = model_bytes if model_bytes is not None else json.dumps(model, ensure_ascii=False).encode("utf-8")
+    raw = model_bytes if model_bytes is not None else json.dumps(original, ensure_ascii=False).encode("utf-8")
     with TemporaryDirectory(prefix=".figure-", dir=destination) as tmp:
         staged = Path(tmp)
         (staged / "figure-model.json").write_bytes(raw)
         svg_file = staged / "figure.svg"
         svg_file.write_bytes(svg)
         readback = audit_svg(svg_file.read_bytes(), model, boxes, paths)
-        previews = export_previews(svg_file, staged / "figure.pdf", staged / "figure.png", dpi=240)
+        previews = export_previews(svg_file, staged / "figure.pdf", staged / "figure.png", dpi=settings.get("dpi",240))
+        failures=[]
+        for fmt in set(['pdf','png','svg']+[x.lower() for x in settings.get('formats',[])]):
+            try:
+                if fmt not in ('pdf','png','svg'):
+                    raise ValueError('requires native output')
+                inspect_file(staged/('figure.'+fmt),settings)
+            except Exception as exc:
+                failures.append(issue(fmt,'delivery',settings,str(exc),'figure.'+fmt))
+        if failures:
+            previews.update(status='partial',issues=failures)
         report = {
-            "status": "rendered" if not readback["issues"] and previews["status"] == "rendered" else "partial",
+            "status": "rendered" if not readback["issues"] and not any(p["blocking"] for p in model["_science"]["issues"]) and previews["status"] == "rendered" else "partial",
+            "science": model["_science"],
             "nodes": len(boxes), "edges": len(edges),
             "model_sha256": sha256(raw).hexdigest(),
             "positions": {key: box[:2] for key, box in boxes.items()}, "boxes": boxes,
@@ -227,23 +258,25 @@ def main():
     parser.add_argument("model", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--audit-svg", type=Path, help="compare an exported SVG from this renderer with its model")
+    parser.add_argument('--case',type=Path)
     args = parser.parse_args()
     try:
         raw = args.model.read_bytes()
         model = json.loads(raw.decode("utf-8-sig"))
         if args.audit_svg:
+            model = compile_model(model,args.model.parent)
             boxes, paths, _ = prepare(model)
             report = audit_svg(args.audit_svg.read_bytes(), model, boxes, paths)
             args.output.mkdir(parents=True, exist_ok=True)
             write_json(args.output / "readback.json", report)
             print(json.dumps({"issues": report["issues"]}, ensure_ascii=True))
-            return int(bool(report["issues"]))
-        report = draw(model, args.output, model_bytes=raw)
+            return int(bool(report["issues"]) or any(x["blocking"] for x in report["science"]["issues"]))
+        report = draw(model, args.output, model_bytes=raw, base=args.model.parent, case=json.loads(args.case.read_text("utf-8-sig")) if args.case else None)
         print(json.dumps({"status": report["status"], "nodes": report["nodes"],
                           "edges": report["edges"], "issues": report["readback"]["issues"],
                           "audit": str(args.output / "figure-audit.json")}, ensure_ascii=True))
         return int(report["status"] != "rendered")
-    except (ValueError, OSError, KeyError, TypeError) as exc:
+    except (ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
         parser.exit(2, f"figure.py: {exc}\n")
 
 

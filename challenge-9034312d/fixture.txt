@@ -1,0 +1,1 @@
+Calibration record. Meter output 2 connects to logger input 1. Signal moves from meter to logger.

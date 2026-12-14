@@ -1,5 +1,6 @@
 """Editable SVG artwork for a positioned, evidence-linked graph."""
 
+from semantics import anchor
 import hashlib
 import math
 from pathlib import Path
@@ -185,11 +186,18 @@ def make_svg(model, boxes, paths, labels):
             y=number(y),
             width=number(w),
             height=number(h),
-            rx=0 if node.get("shape") == "square" else 6,
+            rx=0 if node.get("ports") or node.get("shape") == "square" else 6,
             fill=fill,
             stroke="#657783",
             stroke_width=1.3,
         )
+        item.set('data-evidence',' '.join(node.get('evidence_ids',[])))
+        for j,p in enumerate(node.get('ports',[]),1):
+            px,py=anchor(boxes[key],p)
+            marker=elem(item,'circle',id=f'port-{i}-{j}',cx=number(px),cy=number(py),r=2.5,
+                        fill=INK,data_port=p['id'],data_owner=key,data_basis=p['position_basis'],
+                        data_source=p['source'],data_evidence=' '.join(p.get('evidence_ids',[])))
+            elem(marker,'title').text=p['label']+' ('+p['position_basis']+')'
         rows = labels[key]
         max_ems = max((sum(advance(ch) for ch in line) for line in rows), default=1)
         label_height = h - 18 if group else h
@@ -224,6 +232,10 @@ def make_svg(model, boxes, paths, labels):
             "g",
             id=f"edge-{i}",
             data_from=edge["from"],
+            data_from_port=edge.get('from_port',''), data_to_port=edge.get('to_port',''),
+            data_evidence=' '.join(edge.get('evidence_ids',[])),
+            data_flow_source=edge.get('flow',{}).get('source',''),
+            data_flow_evidence=' '.join(edge.get('flow',{}).get('evidence_ids',[])),
             data_to=edge["to"],
             data_kind=kind,
             data_source=edge["source"],
@@ -434,8 +446,12 @@ def export_previews(svg_path, pdf_path, png_path, dpi=240):
                 with Image.open(png) as im:
                     im.load()
                     pixels = list(im.size)
+                    rounded = tuple(round(pt*dpi/72) for pt in page_size)
+                    if tuple(pixels)!=rounded and all(abs(a-b)<=1 for a,b in zip(pixels,rounded)) and min(rounded)>0:
+                        im.resize(rounded,Image.Resampling.LANCZOS).save(Path(temp)/"density.png",dpi=(dpi,dpi))
+                        pixels=list(rounded)
                     found_dpi = im.info.get("dpi")
-                    if found_dpi is None or any(abs(v - dpi) > 0.5 for v in found_dpi):
+                    if not (Path(temp)/"density.png").exists() and (found_dpi is None or any(abs(v - dpi) > 0.5 for v in found_dpi)):
                         im.save(Path(temp) / "density.png", format="PNG", dpi=(dpi, dpi))
                 if (Path(temp) / "density.png").exists():
                     (Path(temp) / "density.png").replace(png)

@@ -1,0 +1,91 @@
+{
+  "title": "Calibration signal",
+  "nodes": [
+    {
+      "id": "A",
+      "label": "Meter",
+      "ports": [
+        {
+          "id": "out1",
+          "label": "out1",
+          "side": "right",
+          "offset": 0.25,
+          "direction": "output",
+          "enforce_direction": true,
+          "source": "Fictional port drawing",
+          "position_basis": "layout"
+        },
+        {
+          "id": "out2",
+          "label": "out2",
+          "side": "right",
+          "offset": 0.75,
+          "direction": "output",
+          "enforce_direction": true,
+          "source": "Fictional port drawing",
+          "position_basis": "layout"
+        }
+      ],
+      "source": "Fictional port drawing"
+    },
+    {
+      "id": "B",
+      "label": "Logger",
+      "ports": [
+        {
+          "id": "in1",
+          "label": "in1",
+          "side": "left",
+          "offset": 0.5,
+          "direction": "input",
+          "enforce_direction": true,
+          "source": "Fictional port drawing",
+          "position_basis": "layout"
+        }
+      ],
+      "source": "Fictional port drawing"
+    }
+  ],
+  "edges": [
+    {
+      "from": "A",
+      "to": "B",
+      "kind": "physical",
+      "source": "fixture.txt",
+      "from_port": "out2",
+      "to_port": "in1",
+      "evidence_ids": [
+        "wire"
+      ],
+      "flow": {
+        "direction": "forward",
+        "medium": "signal",
+        "evidence_ids": [
+          "direction"
+        ]
+      }
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "wire",
+      "source_id": "log",
+      "locator": {
+        "file": "fixture.txt",
+        "paragraph": 1
+      },
+      "quote": "Meter output 2 connects to logger input 1.",
+      "supports": "direct"
+    },
+    {
+      "evidence_id": "direction",
+      "source_id": "log",
+      "locator": {
+        "file": "fixture.txt",
+        "paragraph": 1
+      },
+      "quote": "Signal moves from meter to logger.",
+      "supports": "direct"
+    }
+  ]
+}

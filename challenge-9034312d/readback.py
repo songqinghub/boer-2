@@ -1,5 +1,6 @@
 """Check routed artwork in SVG user coordinates against its source graph."""
 
+from semantics import anchor, issue
 import math
 import re
 from xml.etree import ElementTree as ET
@@ -197,15 +198,26 @@ def _check_head(element, kind, line, issues):
 def audit_svg(svg_bytes, model, boxes, paths):
     """Return human-readable defects and endpoint measurements of the delivered SVG."""
     errors, measurements = [], []
-    report = {"issues": errors, "edge_measurements": measurements}
+    findings=[]
+    report = {"issues": errors, "edge_measurements": measurements, "findings":findings,
+              "science":model.get('_science',{})}
+    def finish():
+        for msg in errors:
+            obj=msg.split(':')[0]
+            findings.append(issue(obj,'geometry','match model and visible SVG',msg,obj))
+        errors.extend(str(f['object_id'])+': '+f['type'] for f in findings if f['type']!='geometry')
+        return report
+    def compare(obj,field,expected,actual):
+        if expected!=actual:
+            findings.append(issue(obj,field,expected,actual,'#'+obj))
     try:
         root = ET.fromstring(svg_bytes)
     except (ET.ParseError, ValueError) as exc:
         errors.append(f"unreadable SVG: {exc}")
-        return report
+        return finish()
     if _tag(root) != "svg":
         errors.append("document root must be SVG")
-        return report
+        return finish()
     _audit_canvas(root, errors)
     ids = {}
     parents = {child: parent for parent in root.iter() for child in parent}
@@ -255,6 +267,21 @@ def audit_svg(svg_bytes, model, boxes, paths):
         if min(bounds[2:]) <= 0 or max(abs(a-b) for a,b in zip(bounds, boxes[node_id])) > EPS:
             errors.append(f"node {node_id}: actual bounds differ from layout")
         actual_boxes[node_id] = bounds
+        if group is not None:
+            compare(f'node-{number}','evidence',' '.join(record.get('evidence_ids',[])),group.get('data-evidence',''))
+        for j,p in enumerate(record.get('ports',[]),1):
+            name=f'port-{number}-{j}'
+            mark=ids.get(name)
+            if mark is None or parents.get(mark) is not group or _tag(mark)!='circle':
+                errors.append(name+': missing port or wrong owner')
+                continue
+            for attr,val in [('port',p['id']),('owner',node_id),('source',p['source']),('basis',p['position_basis']),('evidence',' '.join(p.get('evidence_ids',[])))]:
+                compare(name,attr,val,mark.get('data-'+attr))
+            try:
+                if math.dist(anchor(bounds,p),_coords(mark,('cx','cy')))>EPS:
+                    errors.append(name+': displaced port')
+            except (ValueError,KeyError):
+                errors.append(name+': invalid port coordinates')
         if group is not None and group.get("data-id") != str(node_id):
             errors.append(f"node {node_id}: group identifies a different model node")
         label_group = ids.get(f"label-{number}")
@@ -280,6 +307,12 @@ def audit_svg(svg_bytes, model, boxes, paths):
         group = ids.get(f"edge-{number}")
         head = ids.get(f"head-{number}")
         issues = []
+        if group is not None:
+            flow=record.get('flow',{})
+            for attr,val in [('from-port',record.get('from_port','')),('to-port',record.get('to_port','')),('evidence',' '.join(record.get('evidence_ids',[]))),('flow-source',flow.get('source','')),('flow-evidence',' '.join(flow.get('evidence_ids',[])))]:
+                compare(f'edge-{number}',attr,val,group.get('data-'+attr,''))
+            if any(x is not head and x is not child and _tag(x)!='title' for x in group):
+                issues.append('unexpected shape in connection')
         row = {"edge": number, "from": record["from"], "to": record["to"],
                "kind": record["kind"], "source": group.get("data-source") if group is not None else None}
         measurements.append(row)
@@ -307,6 +340,13 @@ def audit_svg(svg_bytes, model, boxes, paths):
             row.update(start=list(line[0]), end=list(line[-1]))
             for side, point, target in (("from",line[0],record["from"]), ("to",line[-1],record["to"])):
                 if target in actual_boxes:
+                    port=record.get('_'+side)
+                    if port:
+                        wanted=anchor(actual_boxes[target],port)
+                        delta=math.dist(point,wanted)
+                        row[side+'_port']={'owner':target,'id':port['id'],'anchor':wanted,'actual':point,'distance':delta}
+                        if delta>EPS:
+                            findings.append(issue(line_id,side+'_port',wanted,point,f'{target}:{port["id"]}'))
                     gap = _rim_gap(point, actual_boxes[target])
                     row[side+"_endpoint_error"] = round(gap, 5)
                     if gap > EPS:
@@ -323,4 +363,4 @@ def audit_svg(svg_bytes, model, boxes, paths):
         except (KeyError, ValueError, IndexError, TypeError) as exc:
             issues.append(f"invalid route geometry: {exc}")
         errors.extend(f"edge {number}: {msg}" for msg in issues)
-    return report
+    return finish()
