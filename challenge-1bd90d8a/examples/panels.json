@@ -1,0 +1,65 @@
+{
+  "case_id": "demo",
+  "task_type": "panels",
+  "chart_type": "line",
+  "source_files": [
+    "both.csv"
+  ],
+  "data_mapping": {
+    "group": "G",
+    "x": "T",
+    "y": "Y",
+    "unit": "V"
+  },
+  "panel_config": {
+    "panels": [
+      {
+        "panel_id": "days",
+        "filters": {
+          "Unit": "d"
+        },
+        "x_axis": {
+          "unit": "d",
+          "label": "Time",
+          "domain": [
+            -0.1,
+            2.1
+          ]
+        },
+        "style_overrides": {
+          "title": "Daily schedule"
+        },
+        "sampling_plan": {
+          "source": "plan.csv",
+          "group": "G",
+          "x": "T",
+          "x_unit": "d",
+          "connect": true
+        }
+      },
+      {
+        "panel_id": "hours",
+        "filters": {
+          "Unit": "h"
+        },
+        "x_axis": {
+          "unit": "h",
+          "label": "Time",
+          "domain": [
+            -2,
+            50
+          ]
+        },
+        "style_overrides": {
+          "title": "Hourly scale"
+        },
+        "legend_config": {
+          "colors": {
+            "A": "#006D55",
+            "B": "#73468D"
+          }
+        }
+      }
+    ]
+  }
+}

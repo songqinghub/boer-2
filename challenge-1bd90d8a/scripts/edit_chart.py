@@ -94,6 +94,9 @@ def patch(raw,request):
     require(isinstance(edits,list) and edits,"provide a nonempty edits array")
     referenced = {v[1:] for n in nodes.values() for k,v in n["attrs"].items()
                   if k.split("|")[-1]=="href" and v.startswith("#")}
+    for n in nodes.values():
+        for v in n["attrs"].values():
+            referenced.update(re.findall(r"url[(] *#([^ )]+)",v))
     spans, changes = [], []
     for e in edits:
         selector = "id" if "id" in e else "path"

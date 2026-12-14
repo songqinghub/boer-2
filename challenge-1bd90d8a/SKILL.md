@@ -4,7 +4,7 @@ description: >-
   Build, restyle or revise source-traceable scientific charts with exact source values,
   bidirectional cell and mark links, editable SVG, and verified PNG/PDF.
   Use for source_value_chart workorders, table-to-bar/line/scatter/heatmap,
-  data or style updates, and source-preserving edits to existing charts.
+  sampling plans, multi-panel layouts, data or style updates, and source-preserving edits to existing charts.
   Statistical inference, experimental planning, mechanism or apparatus diagrams,
   graphical abstracts, decorative graphics and slides without data charts are outside scope.
 ---
@@ -28,6 +28,16 @@ W=/app/work
 python "$S/chart_tool.py" init-result --case /input/case.json --output "$O/result.json" \
   --contract-snapshot "$W/output_contract.snapshot.json"
 ~~~
+
+### Choose one route and stop once verified
+
+For a planned series, a multi-panel figure, a checked long table or an SVG edit, use the unified job below. Read [job fields and examples](references/jobs.md) only as needed. Use real column names and actual instructions. Do not infer a schedule from evenly spaced times. Use the native frozen-table workflow below for more complex evidence or unsupported encodings.
+
+~~~sh
+python "$S/deliver.py" "$W/job.json" "$O/v1"
+~~~
+
+The command builds and checks the supplied job. Use --check only for a later independent check in the original location. Link figure.svg, figure.png, figure.pdf, audit.json and source maps from result.json. A passed audit covers mechanical checks. Inspect actual rendered pages and reconcile names, units, errors, glyphs, uncertainty and scope against original evidence. Check mapping.sampling.observations per panel for INVALID and MISSING, report every exclusion and unresolved gap. Absence of a plan means continuity is unverified. Use points when connections are scientifically unjustified. Do not claim success on an unresolved requirement. On failure identify the affected object, preserve the last verified version, correct the job and use a fresh directory. Do not loop through the older routes after success.
 
 ### Long table with one grouping column
 

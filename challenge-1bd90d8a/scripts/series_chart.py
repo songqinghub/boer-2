@@ -16,7 +16,7 @@ def letter(n):
 
 def records(spec):
     allowed = {"case_id","source","sheet","kind","x","y","group","unit","x_unit","where",
-               "error","width","height","title","x_label","y_label","font_family","font_size"}
+               "sampling_plan","domains","colors","error","width","height","title","x_label","y_label","font_family","font_size"}
     require(not set(spec)-allowed, f"unknown fields: {sorted(set(spec)-allowed)}")
     require(spec["kind"] in ("bar","point","line"), "use bar, point or line")
     require(all(c.is_text(spec[k]) for k in ("case_id","x","y","group","unit")), "missing field or unit")
@@ -27,7 +27,7 @@ def records(spec):
         require("sheet" not in spec, "sheet applies only to XLSX")
     header = data["header"]
     require(len(header)==len(set(header)) and all(x.strip() for x in header), "blank/duplicate header")
-    fields = {k:spec[k] for k in ("x","y","group")}
+    fields = {k:spec[k] for k in ("group","x","y")}
     err = spec.get("error")
     if "error" in spec:
         require(isinstance(err,dict) and c.is_text(err.get("kind")) and
@@ -45,7 +45,7 @@ def records(spec):
     columns = {k:letter(header.index(name)+1) for k,name in fields.items()}
     rows = data["rows"]
     numbers = sorted(i for i in rows if i>1) if data.get("xlsx_sparse") else range(1,len(rows)+1)
-    kept, excluded, seen = [], [], set()
+    kept, excluded, seen, skipped = [], [], set(), []
     for i in numbers:
         if data.get("xlsx_sparse"):
             raw = [rows[i].get(j,"") for j in range(1,len(header)+1)]
@@ -61,6 +61,16 @@ def records(spec):
         cells = {}
         for k,name in fields.items():
             s = record[name]
+            if k=="y" and spec.get("sampling_plan"):
+                try:
+                    valid = math.isfinite(float(s)) and c.raw_matches(s,float(s)) and s==s.strip()
+                except (ValueError,OverflowError):
+                    valid = False
+                if not valid:
+                    state = "INVALID" if s.strip() else "MISSING"
+                    skipped.append(dict(row_id=f"R{i}",source_row=str(i),state=state,
+                                        cells=dict(cells,y=dict(raw=s,value=None))))
+                    break
             require(s.strip() and s==s.strip(),f"missing or padded value: {name}, row {i}")
             if k=="group" or (k=="x" and spec["kind"]=="bar"):
                 v = s
@@ -69,6 +79,7 @@ def records(spec):
                 require(math.isfinite(v) and c.raw_matches(s,v),f"invalid number at {name}, row {i}")
             unit = "unitless" if k=="group" else spec.get("x_unit","unitless") if k=="x" else spec["unit"]
             cells[k] = dict(raw=s,value=v,status="present",unit=unit)
+        if "y" not in cells: continue
         key = cells["group"]["raw"], cells["x"]["value"]
         require(key not in seen or spec["kind"]=="point",f"repeated group/x at row {i}; resolve replicates first")
         seen.add(key)
@@ -79,7 +90,13 @@ def records(spec):
                     f"check interval endpoints at row {i}")
         kept.append(dict(row_id=f"R{i}",source_row=str(i),cells=cells))
     require(kept,"no selected rows")
-    return kept, fields, columns, excluded, data["row_convention"]
+    sampling = None
+    if spec["kind"]=="line":
+        from sampling import resolve
+        kept,sampling = resolve(spec, kept, skipped)
+    else:
+        require("sampling_plan" not in spec,"sampling plan only for lines")
+    return kept, fields, columns, excluded, data["row_convention"],sampling
 
 
 def domain(values, bar=False):
@@ -95,7 +112,7 @@ def domain(values, bar=False):
 
 
 def make(s):
-    rows, fields, cols, excluded, convention = records(s)
+    rows, fields, cols, excluded, convention,sampling = records(s)
     src = dict(source_id="src",path=s["source"],kind="table",sha256=c.sha256_file(Path(s["source"])))
     def loc(where):
         return [dict(source_id="src", locator=where)]
@@ -120,6 +137,14 @@ def make(s):
     bar = s["kind"]=="bar"
     for axis,limits,pixels in (("x",list(dict.fromkeys(xs)) if bar else domain(xs),[100,style["width"]-38]),
                                ("y",domain(ys,bar),[style["height"]-72,90])):
+        overrides=s.get("domains",{})
+        require(set(overrides)<={"x","y"},"invalid domain key")
+        if axis in overrides:
+            limits=overrides[axis]
+            require(not (bar and axis=="x") and len(limits)==2 and all(c.finite(v) for v in limits)
+                    and limits[0]<limits[1],"need increasing numeric axis")
+            extent=xs if axis=="x" else ys+([0] if bar else [])
+            require(limits[0]<=min(extent) and max(extent)<=limits[1],"axis clips data or error interval")
         unit = rows[0]["cells"][axis]["unit"]
         label = s.get(axis+"_label",s[axis])
         if unit!="unitless" and not label.endswith(("("+unit+")","["+unit+"]","_"+unit)):
@@ -135,6 +160,9 @@ def make(s):
         sid = f"S{j}"
         ink = dict(color=("#2166AC","#A73A19","#006D55","#73468D")[j],
                    symbol=("circle","square","triangle","diamond")[j],line_dash="solid")
+        if "colors" in s:
+            require(set(s["colors"])<=set(grouped),"unknown legend color key")
+            ink["color"]=s["colors"].get(label,ink["color"])
         origin = loc(f"{s['group']} column {cols['group']}: {label}")
         series = dict(series_id=sid,label=label,style=ink,source_locators=origin,table_id="T",
                       row_ids=[r["row_id"] for r in group],x_field="x",y_field="y")
@@ -161,6 +189,13 @@ def make(s):
                 m["mappings"].append(dict(mapping_id=mid+"_"+k,mark_id=mid,table_id="T",row_id=rid,series_id=sid,
                      field=k,channel=k,scale_id="x" if k=="x" else "y",raw=cell["raw"],value=cell["value"],
                      unit=cell["unit"],source_locators=loc(f"{fields[k]} {addr[k]}, group {addr['group']}")))
+    if sampling:
+        locations={r["row_id"]:r["cells"] for r in links}
+        for edge in sampling["edges"]:
+            edge["endpoint_cells"]=[locations[edge[k]] for k in ("start","end")]
+        m["sampling"]=sampling
+        if sampling["uncertainty"]:
+            m["sampling_review"]=sampling["uncertainty"]
     c.regenerate_geometry(m)
     return dict(chart_data=data,mapping=m,style=style,source_map=dict(marks=links,fields=fields,
                 source=src,sheet=s.get("sheet"),row_convention=convention,where=s.get("where",{}),excluded_rows=excluded))
@@ -185,7 +220,7 @@ def check(s,out):
         group = c.actual_cell(source,row,{"source_column":letter(group_column)})
         require(row["group"]==group,"group differs from original cell")
         sid = ids[row["svg_id"]].get("data-series-id")
-        require(sid==row["series"] and "".join(ids["legend-"+sid].itertext()).strip()==row["group"],
+        require(sid==row["series"] and "legend-"+sid in ids and "".join(ids["legend-"+sid].itertext()).strip()==row["group"],
                 f"group mismatch for {row['svg_id']}")
     require(buf==c.render_svg(data,m,style),"unexpected SVG differences")
     require(c.recover_svg(data,m,style,buf)["status"]=="pass","mark recovery failed")
@@ -198,8 +233,12 @@ def check(s,out):
 
 
 def run(spec,out,verify=False,renderer="auto"):
-    s = c.load_json(spec)
+    s = dict(spec) if isinstance(spec,dict) else c.load_json(spec)
+    spec = Path("job.json") if isinstance(spec,dict) else spec
     s["source"] = str((spec.parent/s["source"]).resolve())
+    if "sampling_plan" in s:
+        plan=s["sampling_plan"]
+        plan["source"]=str((spec.parent/plan["source"]).resolve())
     if not verify:
         require(not out.exists() or not any(out.iterdir()),"use a fresh directory")
         docs = make(s)

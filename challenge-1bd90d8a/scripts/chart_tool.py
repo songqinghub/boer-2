@@ -1196,7 +1196,7 @@ def draw_axes(root, xscale, yscale, style):
             text = value if categorical else format(0.0 if abs(value) < 5e-13 else value, ".4g")
             if horizontal:
                 segment(labels, pos, ya, pos, ya+5, axis, stroke)
-                svg_text(labels, style, text, pos, ya+20, id=tick_id, text_anchor="middle")
+                svg_text(labels, style, text, pos, ya+max(23,style['font_size']*1.8), id=tick_id, text_anchor="middle")
             else:
                 segment(labels, xa-5, pos, xa, pos, axis, stroke)
                 svg_text(labels, style, text, xa-9, pos+4, id=tick_id, text_anchor="end")
@@ -1311,6 +1311,7 @@ def render_svg(data, mapping, input_style):
     node(root, "title", content=str(data["case_id"])+" source-value chart")
     node(root, "desc", content="Editable chart generated only from frozen source cells and declared mappings.")
     patterns = node(root, "defs")
+    allow = {e["start"] for e in mapping.get("sampling",{}).get("edges",[]) if e["allowed"]}
     ranked_series = {}
     hatches = ("M 0 6 L 6 0", "M 0 0 L 6 6", "M 0 3 L 6 3 M 3 0 L 3 6")
     for i, series in enumerate(mapping["series"]):
@@ -1353,11 +1354,11 @@ def render_svg(data, mapping, input_style):
                      stroke=INK, stroke_width=0.7, data_scale_y=yscale["scale_id"])
             elif kind in {"point", "line", "area", "errorbar"}:
                 symbol_node(group, marker, x, y, style["point_radius"], color, id=key+"-symbol", data_legend_role="mark-symbol")
-                if kind in {"line", "area"} and row_index+1 < len(sequence):
+                if kind in {"line", "area"} and row_index+1 < len(sequence) and ("sampling" not in mapping or sequence[row_index] in allow):
                     target = marks_by_row[(sid, sequence[row_index+1])]
                     nxt = links[target["mark_id"]]
                     px, py = geometry(xscale, nxt["x"]["value"]), geometry(yscale, nxt["y"]["value"])
-                    segment(group, x, y, px, py, color, style["line_stroke_width"], id=key+"-segment",
+                    segment(group, x, y, px, py, color, style["line_stroke_width"], id=key+"-segment", data_series_id=sid,
                             fill="none", stroke_dasharray=None if dash=="solid" else dash)
                     if kind == "area":
                         baseline = geometry(yscale, style["bar_baseline"])
@@ -1512,6 +1513,48 @@ def interval_primitives(group):
     caps = [(x + x2) / 2 for x, y, x2, y2 in lines if abs(x - x2) > 1e-9 and abs(y - y2) <= 1e-9]
     require(len(stems) == 1 and len(caps) == 2, "one stem and two caps are required")
     return stems[0], caps
+
+
+def check_sample_lines(mapping, ids, xscale, yscale, issue):
+    """Infer expected neighbors from occupied planned slots, not render order."""
+    audit = mapping["sampling"]
+    series = defaultdict(list)
+    links = group_links(mapping)
+    marks = {m["row_id"]:m for m in mapping["marks"]}
+    for f in audit["observations"]:
+        if f["scheduled"] is not False:
+            series[f["series_id"]].append(f)
+    expected = {}
+    for sid, facts in series.items():
+        if audit["plan"]:
+            from fractions import Fraction
+            facts.sort(key=lambda f: Fraction(f["time_exact"]))
+        for a,b in zip(facts,facts[1:]):
+            if audit["rule"] is False or any(o["observation_status"] not in ("ZERO","OBSERVED") for o in (a,b)):
+                continue
+            left,right = marks[a["row_id"]],marks[b["row_id"]]
+            key = left["svg_id"]+"-segment"
+            expected[key] = (sid,left,right)
+    intervals = {child for uid,group in ids.items() if uid.endswith("-error") for child in group}
+    actual = {e.get("id") for e in ids["layer-data"].iter() if local_name(e.tag)=="line" and e not in intervals}
+    if any("transform" in n.attrib for n in ids["layer-data"].iter() if local_name(n.tag)=="g"):
+        issue("line_transform","unexpected data layer transform")
+    if actual != set(expected):
+        issue("line_set","unexpected or missing segment (check sampling gaps)")
+    if any(local_name(e.tag) in ("path","polyline","use") and not e.get("id","").endswith("-symbol")
+           for e in ids["layer-data"].iter()):
+        issue("line_overlay","unlisted path in data layer")
+    for key,(sid,left,right) in expected.items():
+        line = ids.get(key)
+        if line is None:
+            continue
+        if line not in list(ids[left["svg_id"]]) or line.get("data-series-id")!=sid or line.get("transform"):
+            issue("line_parent","wrong series or transform: "+key)
+        for i,m in enumerate((left,right),1):
+            for axis,scale in (("x",xscale),("y",yscale)):
+                target = geometry(scale,links[m["mark_id"]][axis]["value"])
+                if not math.isclose(float(line.get(axis+str(i),"nan")),target,abs_tol=.001):
+                    issue("line_endpoint","endpoint differs: "+key)
 
 
 def recover_svg(data, mapping, input_style, svg_bytes):
@@ -1683,6 +1726,8 @@ def recover_svg(data, mapping, input_style, svg_bytes):
             line = ids.get(uid + "-line")
             if line is None or line.get("stroke") != color or line.get("stroke-dasharray", "solid") != dash:
                 issue("legend_line_style", f"legend line color/dash mismatch for {sid}")
+    if "sampling" in mapping:
+        check_sample_lines(mapping,ids,xscale,yscale,issue)
     problem_marks = {issue.get("mark_id") for issue in issues}
     problem_marks.update(item["mark_id"] for item in values if item["status"] == "fail")
     for report in mark_reports:

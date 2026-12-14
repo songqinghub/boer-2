@@ -1,3 +1,14 @@
+# Synthetic planned panels
+
+Run from this Skill folder with an installed renderer.
+
+~~~sh
+python scripts/deliver.py examples/panels.json demo-panels
+python scripts/deliver.py examples/panels.json demo-panels --check
+~~~
+
+Expect two panels, eight measured marks, independent colors and axes, no line between daily A observations, one daily B segment and two hourly segments. The hourly panel has no plan. Check audit.json and inspect figure.svg, figure.png and figure.pdf. All inputs here are invented.
+
 # Synthetic grouped chart
 
 The three static JSON inputs illustrate the smallest complete frozen ledger. They use two invented measurement stages, one series, reported SEM and a 640 by 420 SVG canvas.
