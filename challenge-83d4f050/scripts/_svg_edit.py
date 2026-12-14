@@ -297,3 +297,8 @@ def edit_drawio(src_path, out_path, edits, record_path=None):
   rec = {"mode": "EDIT_EXISTING_DRAWIO", "source_drawio": str(sp), "edited_drawio": str(op), "sha256_before": _sha(ob), "sha256_after": _sha(data), "orig_cell_count": ocnt, "preserved_count": pres, "preservation_ratio": round(pres / ocnt, 4) if ocnt else 1.0, "applied_count": len(app), "skipped_count": len(skp), "modified_ids": sorted(mods), "added_ids": add, "removed_ids": rem, "applied": app, "skipped": skp}
   if record_path is not None: _wj(record_path, rec)
   return rec
+
+
+def object_snapshot(text):
+    from _edit_audit import snapshot
+    return snapshot(text)

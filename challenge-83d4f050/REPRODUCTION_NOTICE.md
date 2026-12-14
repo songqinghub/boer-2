@@ -6,3 +6,5 @@ The source is the `yourhoneypomelo-cell/bio-pathway-figure-skill` repository at 
 
 
 This revision uses independently written additions. Design influences include Xiasts, zzu-p2-03-bio-pathway-diagrams-skill, revision 2e62b3294a0341ea4cffab9b56865334dfe7dbd1, for biological and geometric review. No external helper is required.
+
+R4 adds task, evidence and edit validation to the local R3-A revision. Output review and curve clearance reuse the local round-158255 B implementation. Attribution and original license remain in force.

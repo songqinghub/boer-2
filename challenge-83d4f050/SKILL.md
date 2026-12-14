@@ -10,10 +10,26 @@ description: Build or surgically edit bio pathway figures (SVG, draw.io, 300 DPI
 - **Status & Outputs (`/app/output/`):** `complete` | `partial` (missing aux/fallback/conflict -- disclose via `add_conflict_callout` + `--status partial`/`exceptions`) | `blocked` (corrupt/missing primary, no fake fig). Emit `.svg` (+`.drawio`), 300 DPI `.png`, 1p `.pdf`, `edit_record.json`, `result.json` (`output_contract` keys).
 - **Text & CJK:** 1-3w labels (`sublabel` for sites/aliases); keep `case_id`, filenames, page refs, palettes, wrong domains, OCR/pipeline notes, `snake_case` off SVG/callouts (put in `exceptions`/`--decision`). Plots/CJK: `Agg`, `unicode_minus=False`, `figsize=(ew/96,eh/96)`, `Noto Sans CJK SC`/`WenQuanYi Zen Hei`/`Microsoft YaHei`/`SimHei`.
 
+## R4 evidence plan (required before drawing, same build turn)
+After inspecting materials, freeze the explicit work order independently of the builder. Never derive requirements from the drawing. Read primary results and panels once per condition. Separate namesakes and compartment/state variants by ID. In the same build script, BEFORE constructing Canvas or editing, write UTF-8 JSON beside the working SVG/drawio as edpc.json. Keep it for repair. Use the actual case ID and original source-relative paths. Minimal synthetic pattern (replace all claims and locations):
+```python
+import json
+from pathlib import Path
+scope=dict(species='plant',condition='wet')
+need=dict(id='q1',type='relation',priority='required',status='confirmed',origin='task.md#L2',src='A',dst='B',predicate='activation',scope=scope)
+fact=dict(id='v1',src='A',dst='B',predicate='activation',scope=scope,level='supported_direct',status='verified',source=dict(file='paper.pdf',page=3,panel='B'))
+edge=dict(id='e1',src='A',dst='B',predicate='activation',directness='direct',scope=scope,evidence_ids=['v1'])
+plan=dict(case_id=case['case_id'],requirements=[need],entities=[dict(id='A'),dict(id='B')],relations=[edge],evidence=[fact])
+Path('work/edpc.json').write_text(json.dumps(plan),encoding='utf8')
+# after adding both nodes use c.add_edge('A','B','activation',eid='e1',source_ref='paper.pdf#p3',**scope)
+```
+Use identical edge IDs and explicit scope fields on actual edges. Include only reported scope keys. Resolve missing endpoint/type as ambiguous in requirements, keep it out of asserted edges. Each optional background relation needs background=true, purpose and its own evidence. For other requirements use type entity/annotation/value/compartment with target ID, optional text and scope. For edits pass --diff-source. Record edit.allowed_changes and edit.operations BEFORE modifying the copy. Example operation fields: operation=change_relation, target_id=e1, old_relation=activation, new_relation=inhibition, evidence_ids=[v2]. For label-only edits use operation=text, target_id, new_text and nonsemantic=true. See references/EDPC.md for original marker bindings, draw.io and evidence levels. Do not add IDs to untouched originals.
+Inspect work/edpc-audit.json on warnings or failure. Repair scientific errors, omissions, unsupported additions and edit scope first. Never remove requirements to improve coverage. Use partial for unresolved evidence. One combined repair only. Log each actual model request purpose and elapsed seconds in work/requests.jsonl when the harness exposes them, otherwise mark timing unavailable. Reuse intake, batch page reads, reserve export time and respect the original budget.
+
 ## Workflow (7-12 Requests)
 1. **Intake (parallel):** Run `intake.py` + read `case.json`, `task.md`, `figure-workorder.json`, small `.md`/`.csv`. `MODE=BLOCKED_MISSING_INPUT` -> run `BLOCKED_CMD` and stop.
 2. **Inspect:** Read `FULL_TEXT`/`KEY_SECTIONS`/`TABLES`/`PDF_PAGES` from stdout (read `work/intake_summary.json` if `[TRUNC`); `read_image` key `work/pdf_pages/*.png`.
-3. **Build:** Write `work/build_figure.py` (~80-150 LOC, zone header) in 1 write via Quick-Card (no raw XML/`plan.txt`). **NEVER** `ls`/`glob` `SKILL_DIR` or read/grep `scripts/*.py`, `palettes_and_motifs.json`, `--help` via `read`/`grep`/`pwsh`/`bash` unless a call errors (`add_*` ignore `**_extra`).
+3. **Build:** Write `work/build_figure.py` (~80-150 LOC, zone header) in 1 write including the pre-drawing plan via Quick-Card (no raw XML/`plan.txt`). **NEVER** `ls`/`glob` `SKILL_DIR` or read/grep `scripts/*.py`, `palettes_and_motifs.json`, `--help` via `read`/`grep`/`pwsh`/`bash` unless a call errors (`add_*` ignore `**_extra`).
 4. **Checkpoint:** ALWAYS `python -B` (never bare `python`). Run `audit_export.py --mode checkpoint --run-script work/build_figure.py ...` (**NEVER** standalone `build_figure.py`, `probe*.py`, `crop_*.png`, `verify_*.py` -- it audits DOM/defs/fonts/`edit_probe`/PDF/diff/badges; standalone `.drawio` renders PNG/PDF).
 5. **Verify & Seal:** View `PREVIEW_PNG` once. Clean -> `SEAL_CMD` (`<1s`); else 1 batched fix + `POLISH_CMD`/`REPAIR_CMD`, then seal. **STOP** on `[FINAL_LOCKED_STOP_NOW]` (**NEVER** read/edit `output/result.json` or re-run `audit_export`).
 

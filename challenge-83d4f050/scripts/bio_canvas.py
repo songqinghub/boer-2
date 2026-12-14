@@ -10,6 +10,7 @@ sys.dont_write_bytecode=True
 _HERE=Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:sys.path.insert(0,str(_HERE))
 import _science
+import _output_review
 def _ensure_mpl_dir():
   try:_hm=os.environ.get("HOME") or str(Path.home())
   except Exception:_hm=""
@@ -110,6 +111,8 @@ def _cq(v,na=False):
 
 def _sgn(v,p=2):return f"{0.0:.{p}f}" if abs(v)<0.5*10**-p else (f"+{v:.{p}f}" if v>0 else f"\u2212{abs(v):.{p}f}")
 def _esc(t):return _xesc(str(t),{'"':"&quot;","'":"&#39;"})
+def _scope(opts):
+    return ''.join(f' data-{k}="{_esc(opts[k])}"' for k in ('condition','species','compartment','cell_type','state') if opts.get(k) is not None)
 def _sid(r,px="el"):s=re.sub(r"[^A-Za-z0-9_.\-]","_",str(r or "").strip());return s if s and s[0].isalpha() else f"{px}_{s}"
 def _ka(kw):return "".join(f' {_AMAP.get(k,k)}="{v}"' for k,v in kw.items() if v is not None and v!="")
 def _rc(x,y,w,h,rx=0,fill="none",st=None,sw=1,**kw):
@@ -789,7 +792,7 @@ class Canvas:
       if (p1[0]-p0[0])*(dx-sx)+(p1[1]-p0[1])*(dy-sy)<=1e-6 and _hp(dx-sx,dy-sy)>1e-6:ux,uy,_=_nv(dx-sx,dy-sy);cxm,cym=(p0[0]+p1[0])/2,(p0[1]+p1[1])/2;p0,p1=(cxm-ux*3.0,cym-uy*3.0),(cxm+ux*3.0,cym+uy*3.0)
       else:ux,uy,sl=_nv(p1[0]-p0[0],p1[1]-p0[1]);es,ee=min(sl*0.35,pbs),min(sl*0.4,pbe+tex(ux,uy));p0,p1=(p0[0]+ux*es,p0[1]+uy*es),(p1[0]-ux*ee,p1[1]-uy*ee)
       ds,mx,my,tx,ty,elen,epts=f"M {_q(*p0)} L {_q(*p1)}",(p0[0]+p1[0])/2,(p0[1]+p1[1])/2,ux,uy,_hp(p1[0]-p0[0],p1[1]-p0[1]),[p0,p1]
-    self._L["layer-edges"].append(f'<g id="{sid}" data-polarity="{pol}" data-directness="{dk}">'+_pa(ds,st=col,sw=sw,id=f"{sid}-path",slj="round",sd=dc.get("dasharray"),ms=f"url(#{ms})" if ms else None,me=f"url(#{me})" if me else None)+"</g>")
+    self._L["layer-edges"].append(f'<g id="{sid}" data-polarity="{pol}" data-directness="{dk}" data-src="{_esc(src)}" data-dst="{_esc(dst)}"{_scope(_extra)}>'+_pa(ds,st=col,sw=sw,id=f"{sid}-path",slj="round",sd=dc.get("dasharray"),ms=f"url(#{ms})" if ms else None,me=f"url(#{me})" if me else None)+"</g>")
     self._rec_e({edge_id}|{x for x in (src,dst) if isinstance(x,str)},epts,ds,sw,wrec)
     ef,pf,lsg=round(max(10.5*self._sf,self._fmin),1),round(max(10.2*self._sf,self._fmin),1),None
     if label and str(label).strip():_,_,rw,rh=self._hlm(str(label),ef);lx,ly,lsg=self._place_lbl(mx,my,tx,ty,elen,rw,rh);self._L["layer-annotations"].append(self._hl(lx,ly,str(label),ef))
@@ -823,7 +826,7 @@ class Canvas:
       p0=_bpt(nz,mx,my) if nz else (ex,ey);u1x,u1y,elen=_nv(mx-p0[0],my-p0[1]);p1=(mx-u1x*pb,my-u1y*pb)
       ds,lx,ly,epts=f"M {_q(*p0)} L {_q(*p1)}",p0[0]+(p1[0]-p0[0])*0.45,p0[1]+(p1[1]-p0[1])*0.45,[p0,p1];ted["cat"].append(1 if (ex-mx)*(-ty)+(ey-my)*tx>=0 else -1)
     ef=round(max(10.5*self._sf,self._fmin),1)
-    self._L["layer-edges"].append(f'<g id="{sid}" data-polarity="{pol}" data-directness="{dk}" data-target-edge="{_esc(target_edge_id)}">{_ci(mx,my,5.4,"#FFFFFF",fo=0.9)}{_pa(ds,st=col,sw=1.95,sd=self.palette["directness"][dk].get("dasharray"),id=f"{sid}-path",me=f"url(#{me})" if me else None)}</g>')
+    self._L["layer-edges"].append(f'<g id="{sid}" data-polarity="{pol}" data-directness="{dk}" data-src="{_esc(enzyme_id)}" data-dst="{_esc(target_edge_id)}" data-target-edge="{_esc(target_edge_id)}">{_ci(mx,my,5.4,"#FFFFFF",fo=0.9)}{_pa(ds,st=col,sw=1.95,sd=self.palette["directness"][dk].get("dasharray"),id=f"{sid}-path",me=f"url(#{me})" if me else None)}</g>')
     self._rec_e({eid,target_edge_id}|{x for x in (enzyme_id,ted["src"],ted["dst"]) if isinstance(x,str)},epts,ds,1.95)
     if label and str(label).strip():ctx,cty,_=_nv(p1[0]-p0[0],p1[1]-p0[1]);clx,cly,_=self._place_lbl(lx,ly,ctx,cty,elen,*self._hlm(str(label),ef)[2:]);self._L["layer-annotations"].append(self._hl(clx,cly,str(label),ef,col))
     if (pol,dk) not in self._ue:self._ue.append((pol,dk))
@@ -998,7 +1001,7 @@ class Canvas:
       if cur and cw+wi>lw-28:rows.append(cur);cur,cw=[(wi,fn)],wi
       else:cur.append((wi,fn));cw+=wi
     if cur:rows.append(cur)
-    rh_l,hy0=round(max(24.0,fs*2.2),1),round(fs*2.4+4,1);lh=round(hy0+max(1,len(rows))*rh_l+(fs*1.55+4 if show_italic_rule else 6),1);ly=float(y) if y is not None else math.ceil(self._bot+16)
+    rh_l,hy0=round(max(24.0,fs*2.2),1),round(fs*2.4+4,1);lh=round(hy0+max(1,len(rows))*rh_l+(fs*1.55+4 if show_italic_rule else 6),1);ly=float(y) if y is not None else math.ceil(_output_review.bottom(self._bot,self._erecs,self._lboxes)+16)
     if ly+lh+26>self.height:self.height=math.ceil(ly+lh+26)
     p=['<g id="auto-legend">',_rc(x,ly,lw,lh,8,"#F8FAFC","#CBD5E1",1.1),tx(x+14,ly+fs+7,"图例" if zh else "LEGEND",fs,"700","#475569",ls="0.6")]
     for ri,row in enumerate(rows):

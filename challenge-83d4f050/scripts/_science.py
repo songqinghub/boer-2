@@ -166,3 +166,8 @@ def audit(man, text, root, original):
             if code=='NO_SOURCE_REF':
                 result['uncertainty'].append(detail)
     return result
+
+def review(svg,text,man,root,case,diff,edited):
+    from _coverage_audit import run
+    report=run(svg,text,man,root,case,diff,edited)
+    return {"edpc":report,"evidence_review":audit(man,text,root,bool(diff) or svg.suffix.lower()==".drawio")}

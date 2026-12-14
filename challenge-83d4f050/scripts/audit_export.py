@@ -23,7 +23,7 @@ with warnings.catch_warnings():
     _pypdf = _imp("pypdf") or _imp("PyPDF2")
 
 import _delivery
-VERSION, STDOUT_MAX, DEF_ATT = "v5.4.1-r3-A", 2180, 2
+VERSION, STDOUT_MAX, DEF_ATT = "R4-EDPC", 2180, 2
 CTX_F, SNAP_F = ".audit_context.json", ".last_valid_manifest.json"
 DEF_KEYS = ["case_id", "status", "editable_source", "export_artifact", "content_map", "compliance_checks", "exceptions"]
 DEF_FONT = "Arial, Helvetica, 'Liberation Sans', 'DejaVu Sans', 'Noto Sans CJK SC', 'Source Han Sans SC', 'WenQuanYi Micro Hei', 'WenQuanYi Zen Hei', 'Noto Sans CJK JP', 'Noto Sans SC', 'Droid Sans Fallback', 'Microsoft YaHei', sans-serif"
@@ -1200,7 +1200,7 @@ def run_audit_export(args):
             es, ea, cc = prior["editable_source"], prior.get("export_artifact") or {}, prior.get("compliance_checks") or {}
             ps = [out / Path(str(x)).name for x in (es.get("path") or f"{stem}{svg.suffix}", (ea.get("png") or {}).get("path") or f"{stem}.png", (ea.get("pdf") or {}).get("path") or f"{stem}.pdf")]
             tp, rp, sm = cc.get("topology") or {}, cc.get("repair_delta") or {}, ctx.get("manifest_sha256")
-            if ea.get("rendered") and all(p.is_file() and p.stat().st_size > 0 for p in ps) and es.get("sha256") == sha and _sha(ps[0]) == sha and ((m_sha == sm) if sm is not None else not tp.get("checked")) and not (args.intake and int_sha and ctx.get("intake_sha256") and int_sha != ctx.get("intake_sha256")) and not (exp_d and not isinstance(cc.get("diff_source_proof"), dict)) and not (ed_dio and not es.get("drawio_path")) and prior.get("case_id") == ct["case_id"] and rp.get("current_defects", cc.get("defect_score")) == 0 and int(tp.get("hard_defects", 0)) == 0:
+            if not diff and not dio and (work/"edpc.json").is_file() and ctx.get("edpc_sha")==_sha(work/"edpc.json") and ea.get("rendered") and all(p.is_file() and p.stat().st_size > 0 for p in ps) and es.get("sha256") == sha and _sha(ps[0]) == sha and ((m_sha == sm) if sm is not None else not tp.get("checked")) and not (args.intake and int_sha and ctx.get("intake_sha256") and int_sha != ctx.get("intake_sha256")) and not (exp_d and not isinstance(cc.get("diff_source_proof"), dict)) and not (ed_dio and not es.get("drawio_path")) and prior.get("case_id") == ct["case_id"] and rp.get("current_defects", cc.get("defect_score")) == 0 and int(tp.get("hard_defects", 0)) == 0:
                 att, ver, mdd = min(max_a, int(ctx.get("attempts", 0)) + 1), int(ctx.get("version", 1)), _uniq([*(cc.get("design_decisions") or []), *decs])
                 cur_w, dg = len(cc.get("warnings") or []), cc.get("dom_geometry") or {}
                 cur_c = int(dg.get("edge_node_crossings", 0)) + int(dg.get("edge_text_crossings", 0))
@@ -1240,6 +1240,7 @@ def run_audit_export(args):
     if not args.svg or not Path(args.svg).is_file(): print(f"[ERROR] SVG_MISSING_OR_EMPTY: {args.svg}"); return 2, {"error": "svg_missing"}
     svg, dio, txt, sha, prior, exp_d, diff, dtxt, elog, man, man_p, stale_w, has_m, m_sha, stem, decs, ed_dio = inp if (inp is not None and not args.run_script) else _load_inputs()
 
+    reviews = _science.review(work/svg.name,txt,man,intake.get("input_dir") or (cj.parent if cj else work.parent/"input"),ct["case_id"],diff,ed_dio)
     env = intake.get("environment") if isinstance(intake.get("environment"), dict) else {}
     lat_f = [f for f in (env.get("latin_font_files") or _FONTS_L) if os.path.exists(f)]
     cjk_f = [f for f in (env.get("cjk_font_files") or _FONTS_C) if os.path.exists(f)]
@@ -1285,9 +1286,13 @@ def run_audit_export(args):
     if diff_p and badge_r: diff_p.update({"badge_border_collisions": badge_r["collisions"], "badge_border_passed": badge_r["passed"]})
     topo, cw = audit_soft_topo(man, txt) if not dio else ({"checked": False, "passed": True, "hard_defects": 0, "defect_count": 0, "warnings": []}, [])
     tbl_w = audit_table_fidelity(man, work, intake)
-    reviews = {
-        "evidence_review": _science.audit(man, txt, intake.get("input_dir") or (cj.parent if cj else work.parent/"input"), diff is not None or dio),
-    }
+    if r_ok and not dio:
+        from _output_review import diagnose
+        review=reviews["edpc"]
+        findings=diagnose(txt,st_pdf,st_png,review.get("spec",{}).get("expected_fonts",[]))
+        review["issues"].extend(findings)
+        review["warnings"].extend(dict(code=x["issue_type"],detail=x["suggested_action"]) for x in findings)
+        _wj(work/"edpc-audit.json",review)
     stops = [issue for report in reviews.values() for issue in report["blockers"]]
     alerts = [issue for report in reviews.values() for issue in report["warnings"]]
     doubts = [u for report in reviews.values() for u in report["uncertainty"]]
@@ -1334,7 +1339,7 @@ def run_audit_export(args):
     if not r_ok: excs.append(_ex("RENDER_TIER6_HONEST_PARTIAL", f"drawio: {rerrs[:3]}" if dio else str(rerrs[:3])))
     if x_err: excs.append(_ex("EXTRA_JSON_WARNING", x_err))
     excs.extend(_ex(b["code"], b["detail"]) for b in stops)
-    fpf = bool(stops) or (not r_ok) or bool(hm or intake.get("corrupt_files"))
+    fpf = bool(reviews["edpc"]["uncertainty"]) or bool(stops) or (not r_ok) or bool(hm or intake.get("corrupt_files"))
     req_st = eff_req or "complete"
     if fpf and _st_down(req_st, "partial"): req_st = "partial"
     fin_st = _map_st(req_st, ct["allowed_statuses"])
@@ -1400,6 +1405,7 @@ def run_audit_export(args):
         if v and Path(v).exists(): nc[k] = str(Path(v).resolve())
     for k, v in (("manifest_path", str(man_p.resolve()) if has_m and man_p else None), ("manifest_sha256", m_sha if has_m else None), ("svg_path", str(svg.resolve())), ("svg_basename", svg.name), ("stem", stem), ("svg_sha256", sha)):
         if v is not None and (prom or not nc.get(k)): nc[k] = v
+    if prom: nc["edpc_sha"]=_sha(work/"edpc.json") if (work/"edpc.json").is_file() else None
     nc.update({"intake_sha256": int_sha or nc.get("intake_sha256"), "case_id": ct["case_id"] if ct["case_id"] != "UNKNOWN_CASE" else (nc.get("case_id") or "UNKNOWN_CASE"), "extra_json": xjp, "extra_json_values": mx or nc.get("extra_json_values"), "decisions": decs, "attempts": ai, "version": vi if prom else int(ctx.get("version", 0)), "baseline_defects": defects if bd is None else bd, "baseline_warnings": len(warns) if ctx.get("baseline_warnings") is None else ctx["baseline_warnings"], "baseline_crossings": cur_cross if ctx.get("baseline_crossings") is None else ctx["baseline_crossings"], "has_prior_checkpoint": bool(ctx.get("has_prior_checkpoint") or args.mode == "checkpoint"), "requested_status": eff_req, "best_defects": bn, "finalized": bool((sealed and (out / "result.json").exists()) or ctx.get("finalized")), "preview_checked": pce, "has_manifest": bool(has_m or pres_m or ctx.get("has_manifest")), "iteration_history": ih, "contract": ct if ct["case_id"] != "UNKNOWN_CASE" else ctx.get("contract")})
     _wj(work / CTX_F, nc)
 

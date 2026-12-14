@@ -1,4 +1,8 @@
-# Bio-Pathway Figure Skill (v5.4.1, local revision R3-A)
+# Bio-Pathway Figure R4 EDPC
+
+Start with [SKILL.md](SKILL.md). Add the [pre-drawing ledger](references/EDPC.md) to all walkthroughs, including legacy examples. Without it the exporter marks scientific checks unresolved. See [runnable synthetic example](examples/edpc_demo.py).
+
+## Retained R3-A API
 
 A reusable agent skill for constructing and surgically editing publication-grade biological pathway diagrams, quantitative composites, and editable vector outputs from papers, tables, third-party SVGs, and `.drawio` XML files.
 
