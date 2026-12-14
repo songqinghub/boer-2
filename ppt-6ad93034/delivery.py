@@ -34,7 +34,7 @@ def atomic_json(path, data):
 
 
 def digest(path):
-    with path.open("rb") as stream:
+    with Path(path).open("rb") as stream:
         check = hashlib.sha256()
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             check.update(block)
@@ -438,6 +438,23 @@ def check_reports(args, case, out, errors):
             doc = read_json(file)
             if name == "render":
                 facts["previews"] = preview_record(file, out, doc, sha, count, errors)
+                quality=out/"render-quality.json"
+                # Explicit legacy API accepts the original report set. Never skip
+                # the new audit on a workflow run or a fact-linked plan.
+                if (not quality.exists() and not getattr(args,"quality_required",False)
+                    and not (args.plan and read_json(args.plan).get("fact_context"))):
+                    facts["quality_scope"]="legacy structural checks and manual review only"
+                    continue
+                q=read_json(quality)
+                if q["deck_sha256"]!=sha or q["pdf_sha256"]!=digest(doc["pdf"]) or len(q["pages"])!=count:
+                    errors.append("Stale render quality report")
+                if [p.get("png_sha256") for p in q["pages"]]!=[digest(p) for p in doc["pngs"]]:
+                    errors.append("Quality results belong to different PNGs")
+                facts["quality_sha256"]=digest(quality)
+                if any(p["findings"] for p in q["pages"]):
+                    rv=read_json(args.review) if args.review else {}
+                    if rv.get("quality_sha256")!=digest(quality) or not str(rv.get("render_resolution","")).strip():
+                        errors.append("Resolve visual warnings against actual PNGs")
                 continue
             if doc.get("deck_sha256") != sha:
                 errors.append(f"{name} report does not match the final PPTX digest")
@@ -450,6 +467,28 @@ def check_reports(args, case, out, errors):
                     errors.append("evidence report came from a different plan")
         except Exception as exc:
             errors.append(f"{name} report: {exc}")
+    if args.plan:
+        plan=read_json(args.plan)
+        ctx=plan.get("fact_context")
+        if ctx:
+            import facts as register
+            parent=Path(args.plan).parent
+            path=parent/ctx["register"]
+            if digest(path)!=ctx["sha256"] or digest(parent/ctx["case"])!=digest(args.case):
+                errors.append("Register or case changed")
+            coverage=register.verify(getattr(args,"index",None) or parent/ctx["index"],args.case,path,args.plan,deck=deck)
+            dst=out/"coverage.json"
+            atomic_json(dst,coverage)
+            facts["coverage_sha256"]=digest(dst)
+            if not coverage["ok"]:errors.append("Contradiction or unassigned fact in coverage.json")
+            if any(i["level"]=="warning" for i in coverage["issues"]):
+                rv=read_json(args.review) if args.review else {}
+                if rv.get("coverage_sha256")!=digest(dst) or not str(rv.get("fact_resolution","")).strip():
+                    errors.append("Resolve coverage warnings against original sources")
+        elif any("required_fact_ids" in p for p in plan["slides"]):
+            errors.append("Missing fact register")
+        else:
+            facts["coverage"]="legacy plan; no independent coverage assertion"
     if args.review:
         try:
             check_review(args.review, sha, count, facts.get("previews", {}), errors)
@@ -608,6 +647,8 @@ def main():
         else:
             for key in ("deck", "render-report", "audit-report", "evidence-report"):
                 sub.add_argument("--" + key, required=True)
+            sub.add_argument("--index")
+            sub.add_argument("--quality-required",action="store_true")
             sub.add_argument("--draft")
             sub.add_argument("--review")
             sub.add_argument("--plan", help="actual page plan for verifying its hash and explicit timing constraints")

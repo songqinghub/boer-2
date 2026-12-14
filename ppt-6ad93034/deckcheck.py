@@ -109,7 +109,17 @@ def audit(deck_path, report_dir):
     return report
 
 
+def review_render(deck, report, target):
+    import visual
+    data=visual.inspect(deck,json.loads(Path(report).read_bytes()))
+    Path(target).write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding="utf8")
+    return data
+
+
 def main():
+    if len(sys.argv)==5 and sys.argv[1]=="render":
+        review_render(*sys.argv[2:])
+        return
     if len(sys.argv) != 3:
         raise SystemExit("usage: python deckcheck.py deck.pptx report-dir")
     report = audit(*sys.argv[1:])

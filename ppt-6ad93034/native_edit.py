@@ -264,6 +264,34 @@ def mutate(pkg, op, order):
         before = order[:]
         order[:] = new
         return dict(op=kind, reason=op["reason"], before=before, after=new, part=pkg.presentation)
+    if kind=="image":
+        part=by_index(pkg.pages,op["page"],"page",1)
+        from PIL import Image
+        shape=one([node for ident,_,node in objects(pkg.xml(part)) if ident==str(op["shape_id"])],"image shape")
+        if shape.tag!=tag("p","pic"):raise ValueError("select one raster picture")
+        blip=one(x(shape,"./p:blipFill/a:blip"),"picture reference")
+        if len(blip) or blip.get(tag("r","link")):raise ValueError("linked or compound picture")
+        rn=relname(part);rel=pkg.xml(rn)
+        old=one([r for r in rel if r.get("Id")==blip.get(tag("r","embed"))],"relationship")
+        media=target(part,old)
+        if sha(pkg.read(media))!=op["expect_sha256"]:raise ValueError("picture changed")
+        data=Path(op["path"]).read_bytes()
+        with Image.open(io.BytesIO(data)) as new, Image.open(io.BytesIO(pkg.read(media))) as orig:
+            if orig.format!=new.format or new.format not in ("PNG","JPEG") or orig.width*new.height!=new.width*orig.height:
+                raise ValueError("preserve raster type and aspect ratio")
+            new.verify()
+        name="ppt/media/replace-"+sha(data)+Path(media).suffix
+        if name in pkg.names and pkg.read(name)!=data:raise ValueError("media name collision")
+        pkg.modified[name]=data
+        rid="rIdPic"+sha(data)[:12]
+        while any(r.get("Id")==rid for r in rel):rid+="x"
+        node=copy(old);node.set("Id",rid);node.set("Target",posixpath.relpath(name,posixpath.dirname(part)))
+        rel.append(node);pkg.put_xml(rn,rel)
+        tree=pkg.xml(part)
+        obj=one([s for ident,_,s in objects(tree) if ident==str(op["shape_id"])],"image")
+        one(x(obj,"./p:blipFill/a:blip"),"blip").set(tag("r","embed"),rid)
+        pkg.put_xml(part,tree)
+        return dict(op=kind,part=part,reason=op["reason"],shape_id=op["shape_id"],old=media,new=name)
     if kind not in ("text", "cell", "notes"):
         raise ValueError(f"Unsupported operation: {kind}")
     part = by_index(pkg.pages, op["page"], "page", 1)

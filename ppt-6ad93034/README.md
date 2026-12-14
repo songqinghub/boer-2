@@ -2,6 +2,12 @@
 
 由案例提供论文或研究材料、目标 PPTX 模板、任务说明，以及编辑任务的原稿。可调用 `python <脚本> --help` 查看支持的参数。默认复用已安装的 Python 3.10+、python-pptx 1.x、lxml、Pillow、PyMuPDF；python-pptx 原生图表需要 XlsxWriter。LibreOffice 或 Windows PowerPoint 用于真实 Office 渲染。若安装了 jsonschema 可完整校验标准 JSON Schema；缺少相应能力时按实记录限制。软件准备可用 `python -m pip install "python-pptx>=1,<2" lxml Pillow PyMuPDF XlsxWriter jsonschema`，比赛案例中使用预装工具。
 
+## 覆盖检查与真实渲染示例
+
+在本目录运行 `python demo.py NEW_WORK TEMPLATE.pptx`。第一个参数是尚不存在的独立工作目录，第二个参数是有权使用的真实模板。程序用同目录的合成材料先写事实清单，再读取示例计划，生成三页演示、证据、覆盖矩阵、PDF、PNG 和渲染风险报告。预览需要真实 Office 和 PyMuPDF。示例仍需目检，不能替代正式案例。
+
+参赛时使用 [完整流程](SKILL.md) 和 [事实与审阅字段](coverage.md)。无额外模型服务。DOCX 使用标准库读取主文档，扫描件可选用本机 Tesseract，PDF 备用工具为 Poppler 的 pdftotext。最小依赖建议 Python 3.10+、python-pptx 1.x、PyMuPDF 1.24.3+、Pillow、lxml、XlsxWriter、jsonschema。保留每次审阅对应的 PPTX、PNG、质量与覆盖报告摘要。新脚本为 facts.py 和 visual.py，demo.py 仅演示接口。
+
 ## 最小可运行示例
 
 在本目录执行以下命令，将 `TEMPLATE.pptx` 换成有权使用的真实模板。配套的 `example-paper.txt` 和 `example.json` 是同一组合成材料，仅演示接口。计划将两组数值与原文行绑定，结果页含可编辑柱图，最后一页写出单次观察的限制。

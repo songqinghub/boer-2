@@ -162,8 +162,32 @@ def read_source(path):
                 if doc.needs_pass:
                     raise ValueError("PDF is encrypted")
                 for i in range(1, len(doc) + 1):
-                    text = pdf_page(doc, i)
-                    item["records"].append(dict(page=i, text=text, state="text" if text.strip() else "image_only"))
+                    state="text"
+                    try:
+                        text=pdf_page(doc,i)
+                    except Exception:
+                        text=""; state="fallback"
+                        try:
+                            import subprocess
+                            text=subprocess.run(["pdftotext","-f",str(i),"-l",str(i),str(path),"-"],capture_output=True,timeout=4,check=True).stdout.decode("utf8","replace")
+                        except Exception:pass
+                    if not text.strip():
+                        state="image_only"
+                        if i<=3:
+                            try:
+                                import subprocess,shutil
+                                if shutil.which("tesseract"):
+                                    pix=doc[i-1].get_pixmap(dpi=130)
+                                    text=subprocess.run(["tesseract","stdin","stdout"],input=pix.tobytes("png"),capture_output=True,timeout=6,check=True).stdout.decode("utf8","replace")
+                                    if text.strip():state="ocr"
+                            except Exception:pass
+                    item["records"].append(dict(page=i,text=text,state=state))
+        elif suffix==".docx":
+            item["kind"]="text"
+            with ZipFile(path) as archive:
+                document=ET.fromstring(archive.read("word/document.xml"))
+            w="{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+            item["records"]=[dict(line=i,text="".join(t.text or "" for t in p.iter(w+"t"))) for i,p in enumerate(document.iter(w+"p"),1)]
         elif suffix in TEXT:
             item["kind"] = "text"
             lines = path.read_text("utf-8-sig").splitlines()
@@ -175,7 +199,7 @@ def read_source(path):
                     item["records"].append(dict(row=i, cells=cells, text=" | ".join(cells)))
         else:
             item["error"] = "Unsupported source format"
-    except (OSError, ImportError, ValueError, RuntimeError, csv.Error) as error:
+    except (OSError, ImportError, ValueError, RuntimeError, csv.Error, BadZipFile, KeyError, ET.ParseError) as error:
         item["error"] = str(error)
     return item
 
@@ -380,6 +404,8 @@ def check_citations(items, sources, actual_text, issues):
             if rec.get("state") == "image_only":
                 issue(issues, "partial", f"{cid}: no text layer at physical page {pos}, obtain visual confirmation")
                 continue
+            if rec.get("state") in ("ocr","fallback"):
+                issue(issues,"partial",f"{cid}: confirm OCR/fallback against original page")
             quote = c["quote"]
             if not isinstance(quote, str) or not norm(quote):
                 raise ValueError(f"{cid}: missing source quotation")

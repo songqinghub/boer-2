@@ -263,6 +263,34 @@ def _score_layout(layout, required, on_cover):
     return title_bonus + subtitle_bonus + feasibility - abs(capacity - max(required, 1))
 
 
+def capacity(layout,page,deck):
+    """Compare plausible layouts at readable size before shrinking a run."""
+    slots=sorted((x for x in layout.placeholders if usable(x) and is_content(x)),key=lambda x:(x.left,x.top))
+    titles=[x for x in layout.placeholders if usable(x) and ph_type(x) in TITLE_TYPES]
+    foot=min([x.top for x in layout.placeholders if usable(x) and ph_type(x) in FOOTER_TYPES]+[deck.slide_height*.95])
+    def demand(text,w,size):
+        return sum(max(1,math.ceil(sum(1 if east_asian_width(c) in "WF" else .54 for c in line)*size/max(w*72-15,1))) for line in str(text).splitlines())*size*1.26/72
+    cost=0
+    if titles:
+        _,_,w,h=box(titles[0])
+        cost+=max(0,demand(page.get("title",""),w,24)-h)*4
+    items=([{"body":page["body"]}] if page.get("body") else [])+_visual_list(page)
+    for s,item in zip(slots,items):
+        x,y,w,h=box(s)
+        cost+=max(0,y+h-foot/EMU)*4
+        if "body" in item:
+            v=item["body"]
+            needed=demand("\n".join(v) if isinstance(v,list) else v,w,17)
+        elif item["type"]=="table":
+            rows=item["rows"]
+            needed=sum(max([demand(c,w/max(1,len(row)),14) for c in row]+[.29]) for row in rows)
+        elif item["type"] in ("bar","line"):
+            needed=2.1+len(item["series"])*.24+len(item["categories"])*.35/max(w,1)
+            cost+=max(0,10-w*h)
+        else:needed=1.7
+        cost+=max(0,needed+(.45 if item.get("caption") else 0)-h)*5
+    return cost
+
 def choose_layout(deck, page):
     choices = layouts(deck)
     if "layout_index" in page:
@@ -272,7 +300,8 @@ def choose_layout(deck, page):
     else:
         n_items = bool(page.get("body")) + len(_visual_list(page))
         cover = page.get("role") in ("cover", "title")
-        selection = max(range(len(choices)), key=lambda i: _score_layout(choices[i], n_items, cover))
+        rank=sorted(range(len(choices)),key=lambda i:-_score_layout(choices[i],n_items,cover))[:4]
+        selection=max(rank,key=lambda i:_score_layout(choices[i],n_items,cover)-capacity(choices[i],page,deck))
     return selection, choices[selection]
 
 
@@ -557,6 +586,16 @@ def build(plan_file, target, template):
     required = plan.get("required_slides")
     if not entries or (required is not None and required != len(entries)):
         raise ValueError("Slide count differs from required_slides or is empty")
+    if "fact_context" in plan:
+        import facts
+        ctx=plan["fact_context"]
+        paths=[plan_path.parent/ctx[k] for k in ("index","case","register")]
+        if digest(paths[2])!=ctx["sha256"]:raise ValueError("Fact register changed; review before planning")
+        gate=facts.verify(*paths,plan_path,template=template)
+        save_json(str(plan_path)+".gate.json",gate)
+        if not gate["ok"]: raise ValueError(str(gate["issues"][:10]))
+    elif any("required_fact_ids" in x for x in entries):
+        raise ValueError("Missing fact_context")
     presentation = Presentation(template)
     dimensions = [presentation.slide_width / EMU, presentation.slide_height / EMU]
     slide_ids = presentation.slides._sldIdLst

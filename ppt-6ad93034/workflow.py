@@ -129,8 +129,12 @@ def check(args):
         if not rendered.exists():
             write_json(rendered, {"status": "failed", "presentation_sha256": ref, "artifact_sha256": {},
                                   "error": stages["render"]["message"], "pdf": None, "pngs": []})
-    command = ["audit", args.case, out, "--deck", deck, "--render-report", rendered,
+    quality=out/"render-quality.json"
+    quality.unlink(missing_ok=True)
+    stages["quality"]=phase("deckcheck.py",["render",deck,rendered,quality],min(50,remaining()-8))
+    command = ["audit", args.case, out, "--quality-required", "--deck", deck, "--render-report", rendered,
                "--audit-report", audit, "--evidence-report", proof, "--plan", args.plan]
+    command.extend(["--index",args.index])
     if args.draft:
         command.extend(["--draft", args.draft])
     if args.review:
