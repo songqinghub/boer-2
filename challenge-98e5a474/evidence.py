@@ -271,3 +271,23 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+def clear_run_cache():
+    for function in (load_json,load_csv,page_text):
+        function.cache_clear()
+
+
+def confirm(path, ref):
+    ext=path.suffix.lower()
+    required={".csv":("record","column","unit"),".json":("pointer",),".pdf":("page",),".svg":("element_id",)}
+    if not all(ref.get(k) for k in required.get(ext,())) or not ref.get("quote"):
+        raise ValueError("Missing locator, quote or unit")
+    if ext==".svg":
+        node=elements_by_id(parse_svg(path).getroot())[ref["element_id"]]
+        content=" ".join([*node.itertext(),*node.attrib.values()])
+    else:
+        content=excerpt(path,ref)
+    if ext==".csv" and ref.get("unit_column") and cell(path,ref["record"])[ref["unit_column"]]!=ref["unit"]:
+        raise ValueError("Unit differs")
+    if not has_phrase(ref["quote"],content):
+        raise ValueError("Evidence not located at specified position")

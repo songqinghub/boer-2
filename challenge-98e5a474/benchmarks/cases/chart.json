@@ -1,0 +1,91 @@
+{
+  "case": {
+    "case_id": "chart",
+    "output_contract": [
+      "editable_source",
+      "export_artifact",
+      "content_map",
+      "compliance_checks",
+      "exceptions",
+      "version"
+    ]
+  },
+  "inputs": {
+    "series.csv": "condition,seconds,millivolts,sd\nreference,1,2,0.1\nreference,2,3,0.1\ntrial,1,3,0.2\ntrial,2,5,0.3\n"
+  },
+  "spec": {
+    "status": "complete",
+    "export": {
+      "formats": [
+        "svg",
+        "pdf",
+        "png"
+      ],
+      "dpi": 180,
+      "width_mm": 180
+    },
+    "mode": "chart",
+    "title": "Sensor drift by setting",
+    "xlabel": "Elapsed time (s)",
+    "ylabel": "Signal (mV)",
+    "series": [
+      {
+        "id": "ref",
+        "csv": "series.csv",
+        "x": "seconds",
+        "y": "millivolts",
+        "error": "sd",
+        "label": "Reference",
+        "kind": "line",
+        "where": {
+          "condition": "reference"
+        },
+        "source": {
+          "file": "series.csv",
+          "record": 1,
+          "column": "condition",
+          "quote": "reference"
+        }
+      },
+      {
+        "id": "trial",
+        "csv": "series.csv",
+        "x": "seconds",
+        "y": "millivolts",
+        "error": "sd",
+        "label": "Trial",
+        "kind": "scatter",
+        "where": {
+          "condition": "trial"
+        },
+        "source": {
+          "file": "series.csv",
+          "record": 3,
+          "column": "condition",
+          "quote": "trial"
+        }
+      }
+    ]
+  },
+  "gold": {
+    "ids": [
+      "ref",
+      "trial"
+    ],
+    "series": {
+      "ref": [
+        1,
+        2
+      ],
+      "trial": [
+        3,
+        4
+      ]
+    },
+    "legend": [
+      "Reference",
+      "Trial"
+    ],
+    "fonts": true
+  }
+}

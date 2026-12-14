@@ -153,3 +153,40 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+def protected_pixels(source, protected, folder, old, new, width, dpi):
+    """Mask pixels contributed by protected groups on the original page."""
+    from _deliver import to_pdf,size_pdf
+    from _common import elements_by_id
+    import fitz
+    if not protected:
+        return {"status":"pass","protected_pixels":0}
+    tree=parse_svg(source)
+    index=elements_by_id(tree.getroot())
+    parents={c:p for p in tree.iter() for c in p}
+    for name in protected:
+        node=index[name]
+        if node in parents:
+            parents[node].remove(node)
+    hidden=folder/"masked.svg"
+    tree.write(hidden,encoding="utf-8")
+    pdf=folder/"masked.pdf"
+    to_pdf(hidden,pdf)
+    size_pdf(pdf,width)
+    try:
+        from _deliver import local_command
+        local_command("pdftoppm",["-singlefile","-r",dpi,"-png",pdf,pdf.with_suffix("")])
+        with Image.open(pdf.with_suffix(".png")) as img:
+            absent=img.convert("RGB")
+    except (OSError,subprocess.SubprocessError):
+        with fitz.open(pdf) as doc:
+            pix=doc[0].get_pixmap(dpi=dpi,alpha=False)
+            absent=Image.frombytes("RGB",(pix.width,pix.height),pix.samples)
+    if old.size!=absent.size or new.size!=old.size:
+        return {"status":"unresolved","reason":"page size mismatch"}
+    def mask(a,b):
+        return ImageChops.difference(a.convert("RGB"),b.convert("RGB")).convert("L").point(lambda x:255 if x>3 else 0)
+    visible=mask(old,absent)
+    changed=ImageChops.multiply(visible,mask(old,new))
+    return {"status":"fail" if changed.getbbox() else "pass" if visible.getbbox() else "unresolved",
+            "protected_pixels":visible.histogram()[255],"changed_bounds":changed.getbbox()}

@@ -13,13 +13,8 @@ from matplotlib.path import Path as DrawPath
 
 from _common import read_json, write_json
 
-ARROWS = {
-    "flow": "-|>",
-    "activation": "-|>",
-    "inhibition": "-[",
-    "association": "-",
-    "transport": "->",
-}
+from relations import RULES, KINDS
+ARROWS = {k: RULES[k].mpl for k in KINDS}
 
 
 class Diagram:

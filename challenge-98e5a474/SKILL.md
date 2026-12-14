@@ -1,26 +1,16 @@
 ---
 name: scientific-schematic
-description: Create editable scientific relationship, process and containment diagrams, or make source-grounded changes to an existing SVG. Use for work orders that require traceable entities, connectors, values and genuine exports.
+description: Create or locally edit layered scientific diagrams, processes, containment figures and CSV charts from the supplied evidence. Check relation meaning, geometry, protected objects, editable SVG and real PDF/PNG delivery.
 ---
 
-# 科研示意图生成与编辑
+# 从原始证据到可编辑图稿
 
-先读实际工单、原始材料和已有图稿。运行 case_brief.py 清点输入，按需定位原文。用原工单简列新增、修改、保留、单位和导出要求。科学关系记录端点、方向、含义和来源，内容不确定时在结果里标明。
+先读任务书、case.json、原文、图注和原始图层。以实际工单决定图形、字段和输出名称。不要用领域标签推测材料。脚本在本目录，进入安装目录后运行，工作文件放在 /app/work。
 
-按工单走一条主路，具体调用见 [WORKFLOW.md](WORKFLOW.md)。
+1. 用 `python case_brief.py /input /app/work/brief.json --find "工单关键词"` 定位记录。需要看 PDF 原图时加 `--page-preview 文件.pdf 物理页号`。先列必须表达、禁止推断、需要保护、待确认的项目。
+2. **先冻结事实再画图。** 独立写 /app/work/facts.json，每项保留原句、定位、方向与条件。对照原文核查未列入的关系及数值。不要用生成图反推事实清单。字段与示例见 [事实接口](FACTS.md) 和 [可执行示例](ledger_example.py)。
+3. 写 /app/work/spec.json，设 ledger 为 facts.json，status 先填 partial。图元按 fact_id 引用事实，省略重复的 source。原合同专有字段填入 fields。按工单选 diagram、edit 或 chart，详见 [执行手册](WORKFLOW.md)。空间结构有科学意义时按实际几何给坐标。修改原图必须以原始 SVG 为底稿，锁定非目标区，逐项写旧值、新值和依据。禁止整幅重画代替局部编辑。
+4. 运行 `python run.py /app/work/spec.json`。查看 fact-audit.json、export-check.json 和从最终 PDF 生成的 PNG。核实每条边的两端、正负作用、条件、文字遮挡、图例颜色、数值、单位、保护区和实际尺寸。失败时看规格旁最新 proof-* 中的报告。修正真正的错误，保留无法判断的内容，禁止删除必画项来消除警告。
+5. 回查 case_id 和原合同全部字段、证据定位与修改记录。缺材料、无法判断、执行失败分别放进 uncertain。完成复核后设 complete 并重跑，将同版实物和 result.json 交付 /app/output。手工操作后须重新验证实际文件，不能沿用旧报告。
 
-- 新建关系、流程或数据图：需要分层用 layers.py，有坐标或表格规格用 figure.py。用 relations.py 与 evidence.py 核对科学对象及实际标注。
-- 包含关系或空间图：有来源的父子归属用 hierarchy.py。原材料的坐标或空间形态决定图意时，保留该几何关系。回读位置、分组及证据。
-- 返修已有图：保留原图的画布和非目标对象。核对旧值后用 source_edit.py 局部修改，简单改字可用 svg_edit.py。按需用 ports_audit.py 测量指定箭头的方向与端点，用 evidence.py 回查数值和单位。
-
-仅当工单明确要求按 CSV 批量同步原图的多图元配色、标签及图例计数时，用 table_sync_plan.py 生成 source_edit.py 的原生编辑计划。普通绘图和单值返修沿用上述主路。
-
-首版可验证主稿已有时，按原合同用 verify.py --draft 保存含真实路径的 partial，写清缺项。返修步骤留在 /app/work。
-
-最终交付依次做三步：
-
-1. 确认工作目录的目标格式预览通过。目标含 PDF 时优先看最终 PDF 转出的 PNG。核对文字重叠和裁切、箭头方向和端点、图例与主图、关键数值及单位、保护对象。结合证据与原稿差分确认后修正具体问题。
-2. 将已核查的同版主稿、导出及对应报告同步至 /app/output，按工单命名。对照开头的五项工单要求和结果草稿，记录实际交付与缺项。
-3. 以原 case_id 和 output_contract 在 /app/output 运行最终 verify.py --draft，确认 result.json 指向已同步版本。
-
-Harbor 输入位于 /input。example.py 提供离线合成示例。
+建议预留最后三分之一时间核验，普通提示不循环重试。脚本不请求模型。执行者按实际运行记录填写 agent_requests，未知时留空。总限 64 次模型请求、900 秒、每次 16,384 token。遇到异常保留最近已核验的部分结果并如实说明。

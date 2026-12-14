@@ -1,0 +1,134 @@
+{
+  "case": {
+    "case_id": "mechanism",
+    "output_contract": [
+      "editable_source",
+      "export_artifact",
+      "content_map",
+      "compliance_checks",
+      "exceptions",
+      "version"
+    ]
+  },
+  "inputs": {
+    "source.txt": "Sampling sensor activates the Threshold controller.\nThreshold controller sends a signal to the Flow drive.\nThe Threshold controller inhibits the Sampling sensor through feedback.\nSampling sensor and Threshold controller share the Control bay.\n"
+  },
+  "spec": {
+    "status": "complete",
+    "export": {
+      "formats": [
+        "svg",
+        "pdf",
+        "png"
+      ],
+      "dpi": 180,
+      "width_mm": 180
+    },
+    "mode": "diagram",
+    "title": "Controller feedback",
+    "entities": [
+      {
+        "id": "sensor",
+        "label": "Sampling sensor",
+        "source": {
+          "file": "source.txt",
+          "quote": "Sampling sensor"
+        }
+      },
+      {
+        "id": "ctrl",
+        "label": "Threshold controller",
+        "source": {
+          "file": "source.txt",
+          "quote": "Threshold controller"
+        }
+      },
+      {
+        "id": "drive",
+        "label": "Flow drive",
+        "source": {
+          "file": "source.txt",
+          "quote": "Flow drive"
+        }
+      }
+    ],
+    "relations": [
+      {
+        "id": "trigger",
+        "from": "sensor",
+        "to": "ctrl",
+        "type": "activation",
+        "source": {
+          "file": "source.txt",
+          "quote": "Sampling sensor activates the Threshold controller"
+        },
+        "label": "Enable"
+      },
+      {
+        "id": "drive-link",
+        "from": "ctrl",
+        "to": "drive",
+        "type": "transport",
+        "source": {
+          "file": "source.txt",
+          "quote": "Threshold controller sends a signal to the Flow drive"
+        }
+      },
+      {
+        "id": "brake",
+        "from": "ctrl",
+        "to": "sensor",
+        "type": "inhibition",
+        "source": {
+          "file": "source.txt",
+          "quote": "The Threshold controller inhibits the Sampling sensor through feedback"
+        },
+        "label": "Feedback",
+        "feedback": true
+      }
+    ],
+    "groups": [
+      {
+        "id": "control-bay",
+        "label": "Control bay",
+        "members": [
+          "sensor",
+          "ctrl"
+        ],
+        "source": {
+          "file": "source.txt",
+          "quote": "Sampling sensor and Threshold controller share the Control bay"
+        }
+      }
+    ]
+  },
+  "gold": {
+    "ids": [
+      "sensor",
+      "ctrl",
+      "drive",
+      "control-bay"
+    ],
+    "relations": [
+      [
+        "trigger",
+        "sensor",
+        "ctrl",
+        "activation"
+      ],
+      [
+        "drive-link",
+        "ctrl",
+        "drive",
+        "transport"
+      ],
+      [
+        "brake",
+        "ctrl",
+        "sensor",
+        "inhibition"
+      ]
+    ],
+    "fonts": true
+  }
+}

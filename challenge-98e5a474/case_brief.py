@@ -95,16 +95,62 @@ def inventory(root, terms):
     return result
 
 
+def render_requested_pages(root, requests, inventory_report, report_path):
+    import fitz
+
+    previews = []
+    folder = report_path.parent / (report_path.stem + "-pages")
+    for sequence, (name, selection) in enumerate(dict.fromkeys(map(tuple, requests)), 1):
+        item = {"file": name, "selection": selection, "previews": []}
+        previews.append(item)
+        try:
+            source = (root / name).resolve()
+            if not source.is_relative_to(root) or source.suffix.casefold() != ".pdf":
+                raise ValueError("Provide a PDF path relative to the input directory")
+            relative = source.relative_to(root).as_posix()
+            if selection == "hits":
+                matches = inventory_report.get("pdf_sources", {}).get(relative, {}).get("matches", {})
+                pages = sorted({hit["page"] for entry in matches.values() for hit in entry["hits"]})
+                if not pages:
+                    raise ValueError("No matching pages; pass a physical page number for a scanned page")
+                if len(pages) > 3:
+                    item["other_matching_pages"] = pages[3:]
+                pages = pages[:3]
+            else:
+                pages = [int(selection)]
+            with fitz.open(source) as document:
+                for number in pages:
+                    if not 1 <= number <= len(document):
+                        raise ValueError(f"Physical page {number} is outside this PDF")
+                    page = document[number - 1]
+                    scale = min(2.4, 1800 / max(page.rect.width, page.rect.height))
+                    folder.mkdir(parents=True, exist_ok=True)
+                    dest = folder / f"source-{sequence}-page-{number}.png"
+                    page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False).save(dest)
+                    item["previews"].append({"page": number, "png": dest.relative_to(report_path.parent).as_posix()})
+        except (OSError, ValueError, RuntimeError) as error:
+            item["issue"] = str(error)
+    return previews
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("input", type=Path)
     cli.add_argument("out", type=Path)
     cli.add_argument("--find", action="append", default=[])
+    cli.add_argument("--page-preview", nargs=2, action="append", default=[], metavar=("PDF", "PAGE_OR_HITS"))
     options = cli.parse_args()
     terms = list(dict.fromkeys(term.strip() for term in options.find))
     if "" in terms:
         cli.error("--find needs a nonempty phrase")
-    write_json(options.out, inventory(options.input, terms))
+    report = inventory(options.input, terms)
+    if options.page_preview:
+        try:
+            report["page_previews"] = render_requested_pages(options.input.resolve(), options.page_preview, report, options.out)
+        except ImportError:
+            report["page_previews"] = [{"issue": "PyMuPDF is unavailable; inspect the source PDF with another local tool."}]
+    report["inventory_fields"] = ["fact_id","fact_type","subject","predicate","object","direction","polarity","conditions","certainty","requirement","source_refs"]
+    write_json(options.out, report)
 
 
 if __name__ == "__main__":
