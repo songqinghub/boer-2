@@ -1,0 +1,1 @@
+Synthetic demonstration. Create one editable page for a 45-second research briefing. Use the template design and omit its sample slides.\n

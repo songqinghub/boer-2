@@ -1,50 +1,45 @@
 ---
 name: academic-template-fit
-description: 将科研材料或起始学术幻灯片适配到指定 PPTX 模板。用真实母版、版式和占位符生成原生可编辑演示文稿，并交付页级来源、模板落点对账、五维对照及真实渲染预览。适用于有模板或格式约束的学术 PPT 任务。
+description: 把论文、数据或起始 PPTX 按指定学术模板制作成可编辑汇报。用于套用真实母版与版式、保持原生图表、逐页证据映射、讲稿、跨尺寸排版及实际 PDF/PNG 核验。
 ---
 
-# 学术幻灯片模板适配
+# 学术模板适配 TCBV
 
-先打开 `/input/case.json` 和 `/input/task.md`。把 case_id 和 output_contract 的每个字段保留到 `/app/output/result.json`，以 in_progress 写盘。从 `/input` 中定位实际起始演示稿、目标模板、论文、图表和约束。记录受众、时长、页数、字号下限和图号要求。正式材料以真实文件为准。工作文件放在 `/app/work`，完成一个阶段便更新结果。每次改写后核对所有原合同字段是否仍在。先走完各阶段，再逐页打磨。到约 48 次请求或 700 秒时，用剩余时间保存已有 PPTX、报告和未完成项。
+每次只处理当前案例。以原始文件、任务书和案例约束为准。你负责读懂论文、核定图文和推敲讲稿，脚本负责生成结构、追踪来源和检查真实文件。勿自行补造数值、实验或评测结论。
 
-## 读模板与材料
+## 先读真实输入
 
-脚本根目录为 `/skills/weekly-skill/scripts`。在本地用本目录的 `scripts`。需要 Python 3.8+。标准构建依赖 python-pptx 1.0+ 和 Pillow，原 PDF 图块抽取用 PyMuPDF，导出用 LibreOffice 或 Windows PowerPoint，以及 Poppler、MuPDF、Ghostscript 或 PyMuPDF。
-
-```bash
-SCRIPT=/skills/weekly-skill/scripts
-python "$SCRIPT/probe_template.py" "$TEMPLATE" --out /app/work/template_report.json
-python "$SCRIPT/extract_pdf.py" "$PAPER" --outdir /app/work/extracted
-```
-
-- 用探查结果的真实母版、版式名称、占位符索引、几何尺寸、主题色和 major/minor font 决定页型。探查失败时用默认布局建立可用副本，并登记降级原因。
-- 直接读取原 PDF 及其页码。PyMuPDF 抽图入口提供逐页图块清单及字数，读取正文可直接调用 `page.get_text("text")`。扫描件用 OCR 或整页渲染并核对出处。文本、可编辑 PPTX 和表格从相应文件读取。图块失效时可取可靠的原页区域或整页，并在证据中记 `figure_mode=page_render`。
-- 改稿任务先读取起始 PPTX 的实际文本、现有图表、关系和备注。计划逐页标明重复、合并、拆页等改动以及对应原页。保留任务要求保留的内容及原有图表可编辑性。根据要求使用目标模板布局，避免把模板示范页误算为正式演示页。构建器会保留源模板中的既有页面。发现这些页面需要保留、替换或剔除时，在页计划和变更报告中明确说明，并对照任务的页数与起始稿约束。
-
-## 页计划与来源
-
-在 `/app/work/deck.json` 写 `deck_meta` 和 `slides`。每页有 `no, role, layout, title, notes`，按需包含 `subtitle, bullets, columns, table.rows, figure, title_size, body_size`。页型为 `title, section, bullets, bullets+figure, two-col, table, figure, closing, blank`。图对象为 `{path, caption, source_locator}`，路径可从工作目录直接打开。优先按问题、方法、主要结果、限制、结论形成顺序。超页数限制时合并方法细节，保留主要结果及限制并登记取舍。每页备注尽量 40–600 字，包含对应证据、串场和解释，避免复读页中文字。
-
-将 `evidence_map.jsonl` 写成每行一个 `{slide_no, claim, type, locator, quote, figure_mode}`。百分比、小数和单位按原始文本核对，图表保留编号和来源，无法核实的结论写入 uncertainty。表格行用字符串保留显示精度与单位。视觉内容按原图等比适配，图表嵌入后打开核对实际效果。
-
-## 双份构建与核验
+在安装目录执行（本地可用绝对目录覆盖默认参数，详见 [接口](GUIDE.md)）。
 
 ```bash
-python "$SCRIPT/pptx_build.py" /app/work/deck.json /app/output/deck.pptx "$TEMPLATE" --report /app/work/template_report.json --log /app/output/layout_log.json
-python "$SCRIPT/pptx_build.py" /app/work/deck.json /app/work/baseline.pptx --log /app/work/baseline_log.json
-python "$SCRIPT/fit_audit.py" /app/output/deck.pptx --deck /app/work/deck.json --report /app/work/template_report.json --baseline /app/work/baseline.pptx --log /app/output/layout_log.json --out /app/output/fit_audit.json
-python "$SCRIPT/pptx_verify.py" /app/output/deck.pptx /app/work/deck.json --evidence /app/work/evidence_map.jsonl --out /app/output/verify_report.json
-python "$SCRIPT/render_preview.py" /app/output/deck.pptx --outdir /app/output/previews
+cd /skills/weekly-skill
+python3 -B scripts/run.py prepare
 ```
 
-- 目标稿填入模板原生占位符。模板字体交给主题继承，显式覆盖仅用于案例要求的字体。强调色取探查获得的主题 Accent。缺少适用占位符时使用原生文本框，单独标明继承层级。缺 python-pptx 时仍可用标准库构建可编辑稿，登记继承降级。
-- 默认先估算中英字符行宽，用 18→16→14→12→11→10 pt 阶梯。案例字号限制高于默认下限时，压缩前检查并重排。出现 trim 或明显挤压时，按证据优先级压缩文字或重新分页，再跑校验。图、图注和表格在渲染件中核查是否可读。
-- 同一页计划另做无模板基线。对账 `format_fit` 逐页读取版式、字体、配色和文字落点，`inheritance` 记录母版、版式、占位符与文本框，`diff` 对照标题、正文、字号、颜色、版式。`audit_gate` 区分是否真正执行。对照量只反映本案例的模板适配变化。
-- 按 `verify_report.json` 回查页数、正文、备注、图像、形状边界和证据。未提供 evidence 时检查标 skipped。某页无记录时失败，数值未在同页 quote 出现时登记警告并回到原文核查。自动检查只覆盖可见文本和文件结构，对原稿、字体回退和科学结论仍要逐页复查。
-- 导出后按实际 PDF 页数、PNG 和源 PPTX 页数核对。打开至少一页图文页和一页表格页。确认 PDF 和 PNG 齐备后把 PDF 复制到 `/app/output/deck.pdf`。导出缺失或文件不一致时保存 PPTX，注明具体状态及原因。
+立即读 /input/case.json、/input/task.md、/app/work/brief.json、/app/output/template.json 和 /app/work/sources.json。准备阶段先保存部分结果。核对目标模板、起始稿、可删除范围、受众、讲解时长、页数、最小字号、页脚、母版和输出合同。默认模板探测不确定时在计划 settings 指定相对路径，凭实际文件确认。扫描版 PDF 需检查源页图像，注明 OCR 不确定性。不要拿文件名或错误领域标签补造内容。
 
-## 逐步填写结果
+## 在 /app/work/plan.json 写一份计划
 
-在 `/app/output` 保存 `deck.pptx`、`deck.pdf`、`previews/`（成功时）、`deck.v1.json`、`evidence_map.jsonl`、`template_report.json`、`layout_log.json`、`fit_audit.json`、`verify_report.json` 和 `result.json`。将 `fit_audit.json` 的 format_fit、inheritance、diff 分别填入 `format_fit_table`、`inheritance_chain`、`slide_diff`。内嵌证据行，并交付 `font_color_layout_mapping`、`gain`、`render`、`verification`、`degrade_chain`、`uncertainty`、`changelog`。gain 读取实际 fit_match_rate、diff_changed_pages 和对账未达页数。保留 case_id 以及规定的原字段名和嵌套结构。附件路径必须指向实际交付文件。
+1. 使用案例原 case_id。设置时间和页数时使用数值。按任务规定顺序建立 slides，每页分配唯一 id 和 seconds，秒数之和等于工单。先分配问题、方法、结果、局限与结论的篇幅。页数紧张时合并背景，保留原始结果的条件、对照关系和不确定性。
+2. **改稿优先原生迁移。** 在 brief.original 逐页检查 shape id 和 notes。每张保留或编辑页要在 evidence 中给出起始稿的相应 slide 和原文。有起始稿时按最终顺序用 keep 或 edit 指向 source_slide。只明确授权的旧页可列入 drop 并写原因。保留图表、工作簿、表格、图注与媒体。编辑文字用 edits 按 shape id 精确替换。不要把原生图表转成截图。若 template_spec.json 的 sample_slides 非空，必须在计划根指定 sample_policy。只用设计时选 omit。保留示范内容时选 as_source，同时设 same_deck_as_template 为 true，指定同一文件为 start_deck，并按原始页号逐页管理。
+3. **新页按模板选择。** new 给出有事实边界的短标题。正文优先 2–4 条短句，方法讲清操作，结果页只突出一个可核实的判断。可选 bullets、columns、table.rows 或 figure；表格和图分开排，双栏不要同时写图。用 template_spec.json 中 layouts 的 key 作为 layout_key 明确选版式时检查名称、母版、真实槽位、边缘装饰和背景。避免固定英寸坐标。表格值用字符串保留小数位。图从实际输入读取，PDF 图需在原页确认裁切范围、坐标轴、图例、图注与引用。
+4. 每页 evidence 指向真实相对文件、从 1 开始的页码与连续逐字引句。重要数值同时给出 facts，保留指标名、单位、组别和比较对象。不把别组数字拿来支持本组。跨句的 respectively、条件或单位换算要回看原页，不能靠脚本自动认定。无证据就删去主张或明确不确定性。讲稿写进 notes，提供解释、转折或限制，避免复读和新增未核对事实。keep 默认保留原讲稿，需改讲稿用 edit。
+5. 用一次连贯性复读检验计划。只读各页标题，能否说清问题、比较方法、关键发现和适用边界。逐页检查正文对标题的支持，图号与原文相符，标题不超出实验范围。时长较短优先保留必要的证据和解释。给专业听众交代基线、样本和统计条件，给跨学科听众先解释指标和单位。涉及主观判断时交代依据、可接受范围和不确定性，不能把推断写成原文结论。双栏首行用平行的组名，后续每行对应同一指标。保留原生表格时让证据引句含完整数据行，表头和单位应可在同一来源页找到。
+6. 对照 [GUIDE.md](GUIDE.md) 和 [最小输入](examples/plan.json) 检查字段。把任务特有、已可靠核实且不能自动推导的合同字段放入 contract_values。
 
-状态使用 complete、partial、failed、blocked，分别表示关键链路完整、有可评部分、运行失败无可用件或输入阻塞。若模板、证据或渲染检查未执行，说明缺口与影响，再保存结构化结果。
+优先用完整的原文短句做事实来源。每条定量事实在 evidence[].facts 给 group、metric、value、unit 字符串，正文同一句写明组、指标、数值与单位。原文不支持时标不确定。图与图注对应同一页和图号。原生图表页可指定 editable_objects_required 为 ["chart"]，表格用 ["tbl"]。给必须使用的槽位设置 require_slots，固定版式额外设 lock_layout 为 true。
+
+排版前按模板检查标题区和正文区，超长先调整分组、缩短重复解释、选更合适的版式，允许时拆页，保留所有关键事实和局限。遵守最小字号。深色模板检查表头、坐标标签和图注的对比度。
+
+## 构建、复查、交付
+
+```bash
+python3 -B scripts/run.py build
+python3 -B scripts/run.py audit
+```
+
+build 内置最多两轮自动重排，先看 repair_log.json 的选用版本和 repair_plan.json。只有明确的几何或槽位问题会自动尝试其他真实版式。逐项打开 fact_registry.json、pdf_audit.json 和异常页 PNG。科学内容、图内趋势和不确定的视觉冲突由你对照原件判断。不要再启动循环式自动改稿。build 每次产生一批新文件，已知旧产物移至 work/previous，历史检查点在 work/runs。audit 重新打开交付文件和原始材料，不重排或重新导出。退出 2 时读 result.json、checks.json 和 render_check.json。优先修复页序、缺失对象、证据错误和真实越界，再修复字体、图例、长标题和页脚。只修改工作计划或工作副本。稿件变化后重新 build 和 audit，不沿用旧的导出记录。禁止手动改报告让失败变通过。
+
+至少逐页打开所有 PNG，核查页码、遮挡、背景对比、讲稿、图表与论文对应，重点看图文、表格和改稿页。PDF 可读文字和字体清单不能证明没有裁切或错引。对照 checks.pages 的 master、layout、actual_slots、free_textboxes 与 source_slide，记录具体偏差和修复。检查 result.json 保留原 output_contract 的全部字段和层级，按工单补全非标准字段、必需文件名和语义说明。审阅记录和不确定性应引用最终 deck 哈希。另存 visual_review.json，逐页记录观察、引用的证据、处理与遗留问题，并明确每条结论的适用范围。脚本 success 只表示自动检查没有未决项。实际时限不足、无法核实或缺导出时交付可用的部分结果及原因，不能编造通过记录。
+
+单例上限 900 秒、64 次请求、每次 16384 tokens 含推理。脚本不发模型请求。建议前 10 次请求核查输入，30 次内完成首稿，剩余预算用于渲染和纠错。以实际剩余时间为准。运行 build 前预留导出时间并用 --seconds 限制渲染预算，接近 700 秒或 48 次请求先交付可用件，避免最后重做整套。

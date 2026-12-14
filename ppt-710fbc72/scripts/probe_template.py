@@ -1,86 +1,65 @@
-"""Read real theme parts and placeholder geometry from a presentation."""
-import argparse
-import json
-from xml.etree import ElementTree as XML
-from zipfile import ZipFile
+"""One serializable EMU specification. The verifier also inspects the saved file."""
+from opc import *
 
-from common import DRAWING, EMU, PROBE_LAYOUTS, dump, failure, match_layout, placeholder_type, print_json, shape_box
+def probe(path,policy):
+    d=pack(path)
+    spec=inspect(d)
+    w,h=spec['size']
+    if min(w,h)<=0:raise ValueError('invalid template size')
+    spec.update(schema_version='tcbv/1',sha256=digest(path),units='EMU',
+                inches=[w/914400,h/914400],aspect=w/h,warnings=[],allowed_changes=policy.get('allow_changes',{}))
+    for key in policy.get('protect_parts',[]):
+        spec['protected'][key]=sha(d[key])
+    for key,why in spec['allowed_changes'].items():
+        if not why or key not in spec['protected']:raise ValueError('invalid protection exception '+key)
+    for path,lay in spec['layouts'].items():
+        lay['layout_id']=lay['key']
+        if not lay['slots']:spec['warnings'].append(path+' no placeholders')
+        for ph in lay['slots']:
+            if not ph['box']:spec['warnings'].append(path+' unresolved '+str(ph['idx']))
+    return spec
 
+def get_slide_bounds(s):return [0,0,*s['size']]
+def get_layout(s,key):return next(v for p,v in s['layouts'].items() if key in (p,v['key']))
+def get_placeholder(s,key,idx):return next((v for v in get_layout(s,key)['slots'] if v['idx']==idx),None)
+def get_keepout_zones(s,key):
+    w,h=s['size']
+    return [z for z in get_layout(s,key)['fixed'] if 0<z['box'][2]*z['box'][3]<.65*w*h]
+def validate_rect(s,b):
+    if not b:return False
+    x,y,w,h=b
+    return min(x,y)>=0 and min(w,h)>0 and x+w<=s['size'][0] and y+h<=s['size'][1]
 
-def theme_report(filename):
-    ns = {"a": DRAWING}
-    with ZipFile(filename) as pptx:
-        entry = next((name for name in pptx.namelist() if "theme" in name and name.endswith(".xml")), None)
-        if entry is None:
-            return {}
-        root = XML.fromstring(pptx.read(entry).decode("utf-8", errors="replace"))
-    fonts = {}
-    for name in ("majorFont", "minorFont"):
-        node = root.find(f".//a:{name}", ns)
-        if node is not None:
-            fonts[name] = {lang: item.get("typeface") if item is not None else None
-                           for lang in ("latin", "ea") for item in [node.find(f"a:{lang}", ns)]}
-    colors = []
-    for index in range(1, 7):
-        node = root.find(f".//a:accent{index}/a:srgbClr", ns)
-        colors.append(node.get("val") if node is not None else None)
-    return {"theme_fonts": fonts, "theme_colors": colors}
-
-
-def inspect(prs, filename):
-    layouts = []
-    for layout in prs.slide_layouts:
-        slots = []
-        for ph in layout.placeholders:
-            try:
-                bounds = dict(zip("xywh", shape_box(ph, 2)))
-            except (AttributeError, TypeError, ValueError):
-                bounds = None
-            slots.append(dict(idx=ph.placeholder_format.idx, type=placeholder_type(ph), name=ph.name, geom=bounds))
-        layouts.append(dict(name=layout.name, placeholders=slots))
-    report = {"template": filename, "ok": True,
-              "slide_size": {"w_in": round(prs.slide_width / EMU, 3), "h_in": round(prs.slide_height / EMU, 3)},
-              "masters": len(prs.slide_masters), "layouts": layouts}
-    try:
-        report.update(theme_report(filename))
-    except Exception as exc:
-        report["theme_note"] = f"theme parse failed: {exc}"
-    report["recommendation"] = {kind: (match_layout(layouts, words) or {}).get("name")
-                                for kind, words in PROBE_LAYOUTS.items()}
-    warnings = []
-    if not layouts:
-        warnings.append("no layouts found; template may be corrupt")
-    if not any(row["placeholders"] for row in layouts):
-        warnings.append("no placeholders in any layout; slot filling impossible, use standalone boxes over cloned template")
-    report["warnings"] = warnings
-    return report
-
-
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("template")
-    parser.add_argument("--out")
-    args = parser.parse_args()
-    out = args.out or "template_report.json"
-    try:
-        from pptx import Presentation
-    except Exception:
-        print_json({"ok": False, "error": "python-pptx unavailable"})
-        return 5
-    try:
-        prs = Presentation(args.template)
-    except Exception as exc:
-        report = dict(template=args.template, ok=False, error=failure(exc), fallback="academic_default_layouts",
-                      warnings=["template_unusable"])
-        dump(report, out)
-        print_json(dict(ok=False, error=report["error"], fallback=report["fallback"], out=out))
-        return 0
-    report = inspect(prs, args.template)
-    dump(report, out)
-    print("template probe:", len(report["layouts"]), "layouts, fonts:",
-          json.dumps(report.get("theme_fonts", {}), ensure_ascii=False), "->", out)
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+def normalize(plan,info,start):
+    import copy
+    plan=copy.deepcopy(plan)
+    sample=plan.get('sample_policy')
+    if info['sample_slides'] and sample not in ('omit','as_source'):
+        raise ValueError('template has examples: choose sample_policy omit or as_source')
+    if sample=='as_source' and (not start or digest(start)!=info['sha256']):
+        raise ValueError('set same_deck_as_template and select template as start')
+    seen=set(plan.get('recomposed',[]))
+    for n,p in enumerate(plan['slides'],1):
+        p.setdefault('id',str(p.get('slide_id',p.get('no',n))))
+        if p.get('template_layout_id'):p.setdefault('layout_key',p['template_layout_id'])
+        if p.get('notes_required') is False and not p.get('notes'):p.setdefault('notes','')
+        a=p.get('action','new')
+        ids=p.get('source_slide_ids') or ([p['source_slide']] if p.get('source_slide') else [])
+        if a in ('merge','split'):
+            if len(ids)<(2 if a=='merge' else 1) or not start:raise ValueError('missing page mapping')
+            if p.get('editable_objects_required'):raise ValueError('use retain/adapt for preserved objects')
+            p['action']='new'
+            p['mapping']=a
+            p.pop('source_slide',None)
+            seen.update(ids)
+        else:
+            p['action']={'retain':'keep','adapt':'edit','create':'new'}.get(a,a)
+            if ids:
+                if len(ids)!=1:raise ValueError('use merge')
+                p['source_slide']=ids[0]
+        p['source_slide_ids']=ids
+        for e in p.get('evidence',[]):
+            for f in e.get('facts',[]):
+                if 'subject' in f:f.setdefault('group',f['subject'])
+    plan['recomposed']=sorted(seen)
+    return plan
