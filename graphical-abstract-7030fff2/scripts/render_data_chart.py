@@ -73,6 +73,9 @@ def render(file,spec,prefix,dpi):
             excluded.append(ordinal)
             continue
         x=str(row.get(x_col,"")).strip()
+        if x and plot_type in ("bar","grouped_bar"):
+            from coverage_check import label
+            x=label(spec,row)
         series=str(row.get(group,"")).strip() if group else singles
         y=number(row.get(y_col))
         supplied_error=number(row.get(error)) if error else None
@@ -102,6 +105,16 @@ def render(file,spec,prefix,dpi):
         result=draw(plot_type,groups,cats,colors,spec,records,file,prefix,dpi,x_col,y_col,group,error)
     result.update(source_sha256=digest,record_selection=dict(sheet=spec.get("sheet"),where=where,
                   selected=selected,excluded=excluded,incomplete=skipped))
+    from coverage_check import stamp, inspect_chart
+    result["verification_scope"]="series mapping only; inspect final marks manually"
+    result["svg_coverage_verified"]=None
+    if plot_type in ("bar","grouped_bar"):
+        svg=Path(prefix).with_suffix(".svg")
+        stamp(svg,spec,records,result["axis_calibration"])
+        result["coverage"]=inspect_chart(svg,spec,records)
+        result["verification_scope"]="source, SVG bars, axis labels and series legend"
+        result["svg_coverage_verified"]=result["coverage"]["verified"]
+        result["legend_bijection_verified"]=result["coverage"]["verified"]
     return result
 
 
@@ -144,10 +157,14 @@ def draw(kind,groups,cats,colors,spec,records,file,prefix,dpi,x_col,y_col,group_
             errors=[lookup[x]["error"] if x in lookup else 0 for x in cats]
             with_error=not stack and any(p["has_error"] for p in entry["points"])
             offset=0 if stack else (i-(n-1)/2)*slot
-            ax.bar(positions+offset,values,bottom=bottoms if stack else None,width=.58 if stack else slot*.92,
+            drawn=ax.bar(positions+offset,values,bottom=bottoms if stack else None,width=.58 if stack else slot*.92,
                    color=entry["color"],edgecolor="#1E293B",linewidth=.6,label=entry["label"],
                    yerr=errors if with_error else None,capsize=3 if with_error else 0,
                    error_kw={"elinewidth":.9,"ecolor":"#1E293B"} if with_error else None)
+            if not stack:
+                for j,patch in enumerate(drawn.patches):
+                    if cats[j] in lookup:
+                        patch.set_gid("measure-%d-%d"%(i,j))
             if stack:
                 bottoms+=values
         ax.set_xticks(positions,cats,fontsize=8.5)
@@ -208,7 +225,11 @@ def draw(kind,groups,cats,colors,spec,records,file,prefix,dpi,x_col,y_col,group_
         axes.update({axis+"_col":col,axis+"_label":label,axis+"_unit":unit})
         getattr(ax,"set_"+axis+"label")(str(label)+(f" ({unit})" if unit else ""),fontsize=9.5,fontweight="bold")
     if spec.get("title"):
-        ax.set_title(spec["title"],fontsize=11,fontweight="bold",pad=10)
+        heading=ax.set_title(spec["title"],fontsize=11,fontweight="bold",pad=10)
+        if spec.get("_bound_title"):
+            heading.set_gid(spec["_bound_title"])
+            heading.set_fontsize(9)
+            heading.set_parse_math(False)
     if spec.get("panel_label"):
         ax.text(-.12,1.06,spec["panel_label"],transform=ax.transAxes,fontsize=13,fontweight="bold",
                      va="top",ha="left")
@@ -220,8 +241,23 @@ def draw(kind,groups,cats,colors,spec,records,file,prefix,dpi,x_col,y_col,group_
         ax.grid(axis="y",color="#94A3B8",alpha=.35,linewidth=.5,linestyle="--")
         ax.set_axisbelow(True)
     if (n>1 or spec.get("show_legend",True)) and kind not in {"heatmap","box"}:
-        ax.legend(loc=spec.get("legend_loc","best"),title=spec.get("legend_title",group_col or ""),
+        legend=ax.legend(loc=spec.get("legend_loc","best"),title=spec.get("legend_title",group_col or ""),
                   fontsize=8.5,title_fontsize=8.5,facecolor="white",edgecolor="#CBD5E1",frameon=True)
+        if kind in ("bar","grouped_bar"):
+            for i,h in enumerate(legend.get_patches()):
+                h.set_gid("series-key-%d"%i)
+                legend.get_texts()[i].set_gid("series-name-%d"%i)
+    if kind in ("bar","grouped_bar"):
+        for j,tick in enumerate(ax.get_xticklabels()):
+            tick.set_gid("category-%d"%j)
+    calibration=[]
+    def remember(event):
+        if calibration:return
+        pt=ax.transData.transform
+        x0,y0=pt((0,0))
+        x1,y1=pt((1,1))
+        calibration.extend(map(float,[fig.bbox.height-y0,y1-y0,x0,x1-x0,fig.bbox.height-ax.bbox.ymax,fig.bbox.height-ax.bbox.ymin]))
+    fig.canvas.mpl_connect("draw_event",remember)
     output=Path(prefix)
     output.parent.mkdir(parents=True,exist_ok=True)
     paths={ext:output.with_suffix("."+ext) for ext in ("svg","pdf","png")}
@@ -266,7 +302,7 @@ def draw(kind,groups,cats,colors,spec,records,file,prefix,dpi,x_col,y_col,group_
     }
     fields=field_order.get(kind,default_fields+["x_values","y_means","y_errors","error_definition"])
     table=[{key:row[key] for key in fields+["points"]} for row in table]
-    result=dict(schema_version=VERSION,source_data=str(Path(file)),row_count=len(records),
+    result=dict(axis_calibration=calibration,schema_version=VERSION,source_data=str(Path(file)),row_count=len(records),
                 chart_type=kind,axes=axes,legend_bijection_verified=len(set(series_names))==len(mapping),
                 series_count=len(table),series=table,outputs=dict(**{e:str(p) for e,p in paths.items()},dpi=dpi))
     return result

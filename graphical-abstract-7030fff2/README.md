@@ -1,5 +1,8 @@
 # Editable graphical abstracts
 
+Read [per-figure evidence and optional comparisons](references/evidence.md) for multi-figure jobs and measured claims. Start with [the minimal job](examples/minimal_ga_example/jobs.json). Use produce.py --jobs to bind one central measured observation to a result node or chart title. Specify condition_cols and where using original headers. Avoid retyping derived numbers. Review coverage, warnings, claims and actual previews for each job. Never infer causality or significance from a difference.
+
+
 Create, edit, and audit single-page scientific graphical abstracts and companion charts. Read the primary materials and attribute the claims and measurements before drawing. The tools handle layered SVG rendering, data mapping, vector editing, publication exports and structured artifact records.
 
 See [SKILL.md](SKILL.md) for workflow selection and the [example](examples/minimal_ga_example/README.md) for complete commands.

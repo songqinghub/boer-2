@@ -1,0 +1,22 @@
+{
+  "figures": [
+    {
+      "name": "summary",
+      "spec": "bound.json",
+      "claims": [
+        {
+          "id": "observed",
+          "node": "heat",
+          "panel": "results",
+          "file": "sample_results_data.csv",
+          "metric": "loss_w",
+          "group": "configuration",
+          "unit": "W",
+          "target": "Layered panel",
+          "reference": "Bare shell",
+          "operation": "difference"
+        }
+      ]
+    }
+  ]
+}

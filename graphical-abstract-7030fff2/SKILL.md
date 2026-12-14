@@ -5,6 +5,9 @@ description: Generate an editable, single-page scientific graphical abstract fro
 
 # Editable graphical abstract
 
+Read [per-figure evidence and optional comparisons](references/evidence.md) for multi-figure jobs and measured claims. Start with [the minimal job](examples/minimal_ga_example/jobs.json). Use produce.py --jobs to bind one central measured observation to a result node or chart title. Specify condition_cols and where using original headers. Avoid retyping derived numbers. Review coverage, warnings, claims and actual previews for each job. Never infer causality or significance from a difference.
+
+
 Open the case's `case.json`, `task.md`, primary papers, source tables and supplied artwork. Record the case ID, requested figure names, output formats, original result fields and constraints. The installed Skill lives at `/skills/weekly-skill`. Use `/app/work` for drafts and `/app/output` for case deliverables. The commands below use the Harbor paths. Replace example filenames with the paths in the work order.
 
 ## Produce figures directly

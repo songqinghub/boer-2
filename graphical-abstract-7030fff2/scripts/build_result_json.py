@@ -69,6 +69,7 @@ def main():
         p.add_argument("--"+field,default="",help=description)
     p.add_argument("--uncertainty",action="append",default=[],help="Explicit uncertainty note (repeatable)")
     p.add_argument("--out",default="/app/output/result.json",help="Output result.json path")
+    p.add_argument("--ledger",type=Path)
     a=p.parse_args()
     uncertainty=list(a.uncertainty)
     def optional(path):
@@ -101,6 +102,12 @@ def main():
                 generated_at_utc=datetime.now(timezone.utc).isoformat(),summary=a.summary,
                 editable_source=editable_block,exports=export_block,provenance_and_changes=provenance_block,
                 uncertainties=uncertainty)
+    if a.ledger:
+        from evidence import merge
+        ledger=optional(a.ledger)
+        if ledger["task_id"]!=case_id:
+            raise ValueError("Ledger belongs to another case")
+        merge(result,ledger,a.ledger.parent)
     result.update(extra)
     keys=required_keys(case)
     absent=[key for key in keys if key not in result]

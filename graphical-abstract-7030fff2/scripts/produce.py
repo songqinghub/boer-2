@@ -8,6 +8,7 @@ import sys
 import os
 
 from ga_common import read_json, report, save
+import evidence
 from build_result_json import required_keys
 
 HERE=Path(__file__).resolve().parent
@@ -39,8 +40,12 @@ def process(job,base,work,dpi,case_id):
     args=[]
     if sum(k in job for k in ("spec","data","input_svg"))!=1:
         raise ValueError("Supply one spec, data + chart or input_svg + ops")
+    import claims
+    bound,custom=claims.prepare(job,base)
     if "spec" in job:
         path=source("spec")
+        if bound:
+            path=claims.temporary(custom,work)
         spec=read_json(path)
         if spec.get("case_id") and spec["case_id"]!=case_id:
             raise ValueError("Spec and case ID disagree")
@@ -52,13 +57,28 @@ def process(job,base,work,dpi,case_id):
         if not layout["overlap_free"]:
             issues.append("Inspect and resolve reported overlaps or routing issues")
         preset=spec.get("journal_preset","elsevier_ga")
+        if any(g.get("table") for g in spec.get("embedded_bars",[])):
+            from coverage_check import inspect_embedded
+            coverage=inspect_embedded(path,target(".svg"))
+            report(coverage,target("-coverage.json"))
+            warnings.extend(coverage["review"])
+            if not coverage["verified"]:
+                issues.append("Embedded mark or legend discrepancy")
         if spec.get("encodings"):
             execute("validate_ga","--spec",path,"--check-svg",target(".svg"))
     elif "data" in job:
-        execute("render_data_chart","--data",source("data"),"--chart-spec",source("chart"),
+        execute("render_data_chart","--data",source("data"),"--chart-spec",claims.temporary(custom,work) if bound else source("chart"),
                 "--out-prefix",target(""),"--out-mapping",target("-mapping.json"),"--dpi",dpi)
         args.append("--skip-export")
         selection=read_json(target("-mapping.json")).get("record_selection",{})
+        coverage=read_json(target("-mapping.json")).get("coverage")
+        if coverage:
+            report(coverage,target("-coverage.json"))
+            if not coverage["verified"]:
+                issues.append("Chart coverage mismatch: inspect coverage report")
+            warnings.extend(coverage["review"])
+        else:
+            warnings.append("Manual review of non-bar marks and legend required")
         if selection.get("incomplete"):
             warnings.append("Inspect incomplete records: "+str(selection["incomplete"]))
         preset="elsevier_ga"
@@ -68,6 +88,12 @@ def process(job,base,work,dpi,case_id):
         if rc:
             issues.append("Unresolved SVG edits. Inspect the change record")
         preset="elsevier_ga"
+    if bound:
+        checked=claims.verify(job,base,bound,target(".svg"))
+        report(checked,target("-claims.json"))
+        warnings.extend(checked["review"])
+        if checked["unbound"]:
+            issues.append("Reconcile unbound numeric statements before delivery")
     rc=execute("export_and_audit","--svg",target(".svg"),"--out-pdf",target(".pdf"),
                "--out-png",target(".png"),"--out-audit",target("-audit.json"),
                "--dpi",dpi,"--preset",job.get("preset",preset),*args,allowed=(0,1))
@@ -76,6 +102,11 @@ def process(job,base,work,dpi,case_id):
         issues.append("Export checks failed")
     elif audit["overall_status"]!="PASS":
         warnings.append("Inspect warnings in "+target("-audit.json").name)
+    import delivery
+    qa=delivery.inspect(target(".svg"),source("input_svg") if "input_svg" in job else None,read_json(source("ops")) if "ops" in job else None)
+    report(qa,target("-quality.json"))
+    issues.extend(qa["errors"])
+    warnings.extend(qa["review"])
     return issues,warnings
 
 
@@ -104,8 +135,14 @@ def main():
     names=[j["name"] for j in jobs]
     if not names or any(not re.fullmatch(r"[\w-]+",n) for n in names) or len(set(n.casefold() for n in names))!=len(names):
         p.error("Use distinct figure stems with letters, digits, _ or -")
+    job_ids=[j.get("job_id",j["name"]) for j in jobs]
+    if any(not isinstance(i,str) or not i.strip() for i in job_ids) or len(set(job_ids))!=len(jobs):
+        p.error("Provide unique job_id values")
+    if any(n.lower().startswith("ledger-") or any(n.lower().startswith(k.lower()+"-") and
+           n[len(k)+1:].lower() in {"audit","mapping","layout","sources","changes","validation","evidence","claims","quality","coverage"} for k in names) for n in names):
+        p.error("Figure stem collides with a report")
     fields={**plan.get("fields",{}),**(read_json(a.fields) if a.fields else {})}
-    protected={"status","case_id","editable_source","exports","output_contract_check","figures","provenance_and_changes"}
+    protected={"evidence_ledger","claims_by_job","status","case_id","editable_source","exports","output_contract_check","figures","provenance_and_changes"}
     if fields.keys() & protected:
         p.error("Generated fields are reserved: "+str(sorted(fields.keys() & protected)))
     out=a.outdir.resolve()
@@ -122,10 +159,13 @@ def main():
         row=details[n]={"files":[]}
         with TemporaryDirectory(prefix="ga-run-") as tmp:
             work=Path(tmp)
+            ev=evidence.begin(j,base,case_id)
             try:
+                evidence.inputs(ev,j,base)
                 errors,row["warnings"]=process(j,base,work,a.dpi,case_id)
-            except (ValueError,TypeError,KeyError,OSError,subprocess.SubprocessError) as exc:
+            except (StopIteration,ValueError,TypeError,KeyError,OSError,subprocess.SubprocessError,ArithmeticError,AttributeError,IndexError,RuntimeError) as exc:
                 errors=[str(exc)]
+            evidence.finish(ev,row,work,errors)
             for f in sorted(work.iterdir()):
                 if not f.is_file() or not f.stat().st_size:
                     continue
@@ -155,12 +195,9 @@ def main():
             for ext,flag in [("svg","--editable-source"),("pdf","--export-file"),("png","--export-file")]:
                 if n+"."+ext in made:
                     flags.extend([flag,out/(n+"."+ext)])
-    def first(suffix):
-        return next((n+suffix for n in names if n+suffix in made),None)
-    for suffix,flag in [("-sources.json","--provenance-json"),("-changes.json","--changelog-json"),
-                        ("-mapping.json","--data-mapping-json"),("-audit.json","--audit-json")]:
-        if first(suffix):
-            flags.extend([flag,out/first(suffix)])
+    ledger=evidence.assemble(case_id,[out/d["evidence"] for d in details.values()])
+    report(ledger,out/"ledger-task.json")
+    flags.extend(["--ledger",out/"ledger-task.json"])
     missing=[str(f) for f in case.get("required_files",[]) if Path(f).name not in made and Path(f).name!="result.json"]
     if missing:
         issues.append("Missing required files: "+", ".join(missing))
@@ -194,8 +231,18 @@ def main():
                 changes.append(item)
             else:
                 sources.append(item)
+    sources.extend(src for ev in ledger["jobs"].values() for src in ev["sources"])
     result.setdefault("sources",sources)
     result.setdefault("change_log",changes)
+    generated={n:read_json(out/(n+"-claims.json"))["caption"] for n in names if n+"-claims.json" in made}
+    if generated:
+        result["bound_captions"]=generated
+        result["caption"]=" ".join([str(result.get("caption","")), *generated.values()]).strip()
+        import claims
+        extra_notes=claims.unbound_text([fields.get("summary",plan.get("summary","")),fields.get("caption","")])
+        if extra_notes:
+            result["unbound_claims"]=extra_notes
+            issues.append("Review unbound numeric summary or caption")
     need=required(case)
     absent=sorted(str(k) for k in need if k not in result or result[k] is None or
                   (isinstance(result[k],str) and not result[k].strip()))
