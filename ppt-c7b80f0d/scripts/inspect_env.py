@@ -33,6 +33,8 @@ def check_cli_tool(cmd: str) -> dict:
     if not location:
         return dict(available=False, path=None, version=None)
     try:
+        if cmd.startswith("soffice") and sys.platform=="win32":
+            return dict(available=True,path=location,version="check on export")
         reply = subprocess.run([cmd, "--version"], capture_output=True, text=True, timeout=5)
         lines = (reply.stdout or reply.stderr).strip().splitlines()
         release = lines[0][:120] if lines else None

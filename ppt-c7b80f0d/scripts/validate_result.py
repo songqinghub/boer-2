@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 ALLOWED_STATUS = set("success partial failed stuck".split())
-ALLOWED_KIND = {"inferred", "reported"}
+ALLOWED_KIND = {"inferred", "reported","illustrative","pending","unsupported"}
 ALLOWED_ROLE = set("title background method result discussion conclusion".split())
 UNCERTAINTY_KEYS = tuple("not_reported uncertain inferred conflicts".split())
 ENVELOPE_KEYS = tuple("case_id status status_reason result evidence uncertainty sources change_record".split())
@@ -198,6 +198,11 @@ def main() -> int:
         problems.append("status != 'success' 时 status_reason 必须非空")
 
     catalog, inferred = _read_evidence(document.get("evidence"), status, problems)
+    from graphlib import TopologicalSorter,CycleError
+    try:
+        list(TopologicalSorter({e['evidence_id']:e.get('depends_on') or [] for e in document.get('evidence',[])}).static_order())
+    except (CycleError,KeyError,TypeError):
+        problems.append("Invalid evidence DAG")
     payload = document.get("result")
     if isinstance(payload, dict):
         mode = payload.get("task_type")
@@ -213,7 +218,7 @@ def main() -> int:
     contract = case.get("output_contract") if isinstance(case, dict) else None
     if isinstance(contract, dict):
         for name in contract:
-            if name not in payload and name not in document:
+            if name not in (payload if isinstance(payload,dict) else {}) and name not in document:
                 problems.append("缺少 output_contract 声明字段: " + name)
     for name in ("sources", "change_record"):
         if not isinstance(document.get(name), list):
