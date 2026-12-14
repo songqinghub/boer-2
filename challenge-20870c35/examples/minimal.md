@@ -29,3 +29,7 @@ Prepare an audience of methods collaborators who must decide if the observation 
 For the minimal Q&A contract create a question about portability with answerability `not_answerable` and an answer point stating that no cross-rig repeat was reported. Give both the question and its backup the exact binding `{"evidence_id":"E2","source_id":"note","locator":"line 2"}`. The backup presents the boundary and what evidence would answer the question.
 
 Run the five commands in the Skill with the actual template path, `N=2` and `S=120`. The build should produce two editable pages with native notes. The evidence matrix should show E1 on the first slide and E2 on the second slide, Q&A and backup. The first render report should request review. After actual review, check that the audit sees two PDF pages, two previews and a 120-second plan.
+
+## V6 executable route (synthetic)
+
+Use the included spec.json, evidence_ledger.json and qa.json with the note above. In an empty example work directory create a blank template with python-pptx, set the actual note path and hash in source_inventory.json, then run planner.py spec.json evidence_ledger.json qa.json talk_plan.json. Follow the build, render and audit commands with these paths. Example output has two pages, a 120-second allocation and an 84-second speech estimate. No official results are included.

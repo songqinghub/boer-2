@@ -1,0 +1,85 @@
+{
+  "audience": {
+    "action": "request replication",
+    "audience": "methods collaborators",
+    "explain": [
+      "instrument transfer"
+    ],
+    "familiarity": 2,
+    "knowledge": [
+      "sampling"
+    ],
+    "omit": [],
+    "purpose": "judge transfer between instruments",
+    "understanding": [
+      "scope"
+    ]
+  },
+  "candidate_claims": [
+    {
+      "audience_reason": "Make the common instrument clear before discussing transfer.",
+      "audience_relevance": {
+        "methods collaborators": 3
+      },
+      "claim": "One rig measured both pilot groups",
+      "claim_id": "C0",
+      "evidence_ids": [
+        "E1"
+      ],
+      "evidence_strength": "direct",
+      "importance": 3,
+      "kind": "evidence",
+      "layout": "Title and Content",
+      "limitations": "Setup details beyond the card are unavailable.",
+      "mandatory": true,
+      "minimum_seconds": 40,
+      "pause_seconds": 4,
+      "planned_seconds": 60,
+      "prerequisites": [],
+      "slide": 1,
+      "spoken_script": "We need to decide whether the measurement can move to another instrument. Both pilot groups were read on one rig. That matters because changing the sample group and changing the instrument answer different questions. The setup holds the instrument fixed. It gives us no comparison across instruments. When reading this pilot, keep the unit of comparison clear. We can describe how the two groups were measured without assuming another instrument would give the same readings.",
+      "story_role": "method",
+      "support": 2,
+      "transition": "Ask whether the setup was reproduced elsewhere.",
+      "why": "Make the common instrument clear before discussing transfer."
+    },
+    {
+      "audience_reason": "Separate the observed scope from the deployment decision.",
+      "audience_relevance": {
+        "methods collaborators": 3
+      },
+      "claim": "Transfer between instruments remains untested",
+      "claim_id": "C1",
+      "evidence_ids": [
+        "E2"
+      ],
+      "evidence_strength": "direct",
+      "importance": 3,
+      "kind": "evidence",
+      "layout": "Title and Content",
+      "limitations": "Cross-instrument performance is unknown.",
+      "mandatory": true,
+      "minimum_seconds": 40,
+      "pause_seconds": 4,
+      "planned_seconds": 60,
+      "prerequisites": [
+        "C0"
+      ],
+      "slide": 2,
+      "spoken_script": "The study card ends without reporting a repeat on a second rig. That is a limit on what we can conclude. It does not show that transfer fails, and it cannot establish that transfer works. I would keep the current conclusion confined to this setup. Before relying on a different rig, I would request a matched repeat with the same groups and a stated criterion for agreement. That is the proposed next check, not a result of this pilot.",
+      "story_role": "limitation",
+      "support": 2,
+      "transition": "Close on what repeat would address this limit.",
+      "why": "Separate the observed scope from the deployment decision."
+    }
+  ],
+  "case_id": "demo-instrument",
+  "constraints": {
+    "audience": "methods collaborators",
+    "goal": "judge transfer between instruments",
+    "slide_count": 2,
+    "total_seconds": 120
+  },
+  "mode": "build",
+  "task": "select the next instrument check"
+}

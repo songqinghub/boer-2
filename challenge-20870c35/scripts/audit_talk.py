@@ -383,7 +383,7 @@ def audit_matrix(plan, ledger, qa, mapped, matrix, errors):
         return
     for key, row in expected.items():
         current = recorded[key]
-        if not isinstance(current, dict) or any(current.get(field) != value for field, value in row.items() if field != "excerpt"):
+        if not isinstance(current, dict) or any(current.get(field) != value for field, value in row.items()):
             errors.append(f"evidence_matrix reverse coverage differs for {key}")
 
 
@@ -405,19 +405,34 @@ def command_audit(args):
     case = read_json(args.case)
     contract = case_contract(case)
     result = load_companion(output, "result.json")
-    errors, warnings = [], []
+    from quality import inspect, issue as finding
+    findings=[]
+    class Errors(list):
+        stage,rule="delivery","contract"
+        def mark(self,stage,rule):
+            self.stage,self.rule=stage,rule
+        def append(self,message):
+            findings.append(finding(self.stage,self.rule,"valid "+self.rule,message))
+            super().append(message)
+        def extend(self,values):
+            for value in values:self.append(value)
+    errors,warnings=Errors(),[]
     if result.get("case_id") != case.get("case_id"):
         errors.append("result.case_id does not exactly match case.json")
     validate_contract(result, contract, errors)
+    errors.mark("rendering","files")
     native = audit_files(output, args.expected_slides, errors, warnings)
+    errors.mark("rendering","review")
     audit_render(output, args.expected_slides, errors)
     inventory = load_companion(output, "source_inventory.json")
     evidence = load_companion(output, "evidence_ledger.json")
     plan = load_companion(output, "talk_plan.json")
     qa = load_companion(output, "qa.json")
     issue, alerts, ledger = validate_plan(plan, evidence, qa, final=True)
+    errors.mark("planning","plan")
     errors.extend(issue)
     warnings.extend(alerts)
+    errors.mark("evidence","inventory")
     audit_sources(inventory, ledger, errors)
     if plan.get("case_id") != case.get("case_id"):
         errors.append("talk_plan.case_id does not exactly match case.json")
@@ -430,19 +445,34 @@ def command_audit(args):
                 errors.append("talk_plan total time differs from fixed seconds")
         except InvalidOperation:
             errors.append("talk_plan total seconds are invalid")
+    errors.mark("content","native_map")
     mapped = audit_map(plan, ledger, load_companion(output, "evidence_map.json"), native, args.expected_slides, errors)
+    errors.mark("evidence","matrix")
     audit_matrix(plan, ledger, qa, mapped, load_companion(output, "evidence_matrix.json"), errors)
+    errors.mark("delivery","history")
     audit_log(output / "versions/change_log.jsonl", errors)
     if errors and str(result.get("status", "")).lower() in {"complete", "completed", "success", "succeeded"}:
         errors.append("result claims completion despite audit failures")
-    checks = {}
-    terms = (("action", "title"), ("audience", "rationale"), ("evidence", "number", "locator"),
-             ("section",), ("included", "excluded", "inclusion"), ("qa.", "Q&A", "backup"))
-    for key, keywords in zip(EDITORIAL_GROUPS, terms):
-        checks[key] = "fail" if any(any(word in error for word in keywords) for error in issue) else "pass"
+    timing={}
+    try:
+        extra,timing=inspect(plan,ledger,inventory,native,output)
+        findings.extend(extra)
+        for problem in extra:
+            if problem["severity"]=="warning":warnings.append(problem["message"])
+            else:list.append(errors,problem["message"])
+        errors.mark("planning","qa_sync")
+        if plan.get("qa",qa)!=qa:errors.append("embedded QA differs from qa.json")
+    except Exception as exc:
+        errors.mark("evidence","invalid_quality_input")
+        errors.append(str(exc))
+    for n,item in enumerate(findings,1):item["issue_id"]=f"I{n:04}"
+    if errors and result.get("status") in ("complete","completed","success","succeeded") and "result claims completion despite audit failures" not in errors:
+        list.append(errors,"result claims completion despite audit failures")
+    checks={stage:("fail" if any(f["stage"]==stage and f["severity"]!="warning" for f in findings) else "pass")
+            for stage in ("planning","content","evidence","duration","presentation_edit","rendering","delivery")}
     report = dict(case_id=case["case_id"], status="fail" if errors else "pass", expected_slides=args.expected_slides,
                   expected_seconds=args.expected_seconds, errors=sorted(set(errors)), warnings=sorted(set(warnings)),
-                  editorial_checks=checks, narrative_audit=narrative_audit(plan)[0],
+                  issues=findings, timing=timing, stage_checks=checks, editorial_checks={key: ("pass" if not issue else "review") for key in EDITORIAL_GROUPS}, narrative_audit=narrative_audit(plan)[0],
                   scope="Technical and structural inspection. Scientific interpretation remains subject to source review.")
     write_json(args.report, report)
     for error in report["errors"]:

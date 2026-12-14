@@ -6,7 +6,7 @@ The exporter stages in the system temporary directory and publishes by atomic re
 
 ## Files supplied by the case
 
-`case.json` supplies `case_id`, `output_contract` and case-specific resources. Interpret the named `task.md`, research materials, starting deck when applicable and actual target template. Audit uses the original contract and fixed case count/time. The builder uses the supplied template package and its masters/layouts, replacing the slide list from the talk plan. When a case calls for an existing deck edit, inspect that deck and carry its required content and the explicit edit decisions into the plan. Keep the editable template and starting-deck provenance in the result.
+`case.json` supplies `case_id`, `output_contract` and case-specific resources. Interpret the named `task.md`, research materials, starting deck when applicable and actual target template. Audit uses the original contract and fixed case count/time. The builder uses the supplied template package and its masters/layouts, replacing the slide list from the talk plan. For retained slides use revise.py only as described in audience.md. Keep the editable template and starting-deck provenance in the result.
 
 ## JSON inputs and working documents
 

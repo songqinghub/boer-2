@@ -3,7 +3,13 @@ name: research-talk-content
 description: Plan and construct an editable research talk from supplied evidence for a fixed audience, goal, duration and template. Use for page-level academic narratives, speaker notes, source maps and audience-specific discussion preparation.
 ---
 
-# Organize a research talk
+# Organize a research talk | audience-driven v6.0
+
+Read [planning and safe edits](references/audience.md) and [data contracts](references/delivery.md). First choose a route. For an existing deck requiring preservation use inspect then revise only. Skip deck building entirely on that route. For explicitly new work inspect the template and use mode build. Set the Skill directory and use real case paths. Never use demo data for a case.
+
+After source reading propose more evidence-backed claims than available slots when material permits. Write the audience profile, dependencies, alternatives and oral script in /app/work/spec.json. Generate the plan with planner.py BEFORE editorial-check. Prefer this for new talks. Check the first and last claim as a pair. Rehearse estimates against the actual time and revise any underfilled or rushed page. For a fixed page contract use the documented compatible plan. Preserve case fields, notes, editable content and real rendered evidence. Do not leave draft or superseded files in delivery.
+
+Budget at most 64 requests, 900 seconds and 16384 tokens per response including reasoning. Track request id, purpose, stage, token counts (unavailable when unknown), elapsed time and status in /app/work. Reserve time for first editable save, render and audit before polishing.
 
 Read the case, task and actual files before making scientific statements. Work in `/app/work` and deliver in `/app/output`. Use the original `case_id` and every field of `output_contract`. The three fixed cases arrive at runtime. Use the available tools listed in the case environment. Set `SKILL_DIR` to this installation's directory, normally `/skills/weekly-skill`.
 
@@ -41,6 +47,7 @@ Write the canonical JSON companions described in [the artifact contract](referen
 
 ```bash
 python "$SKILL_DIR/scripts/build_talk.py" editorial-check --plan /app/output/talk_plan.json --ledger /app/output/evidence_ledger.json --qa /app/output/qa.json --report /app/output/editorial_report.json
+# Only for new builds, NEVER for retained slides
 python "$SKILL_DIR/scripts/build_talk.py" build --plan /app/output/talk_plan.json --ledger /app/output/evidence_ledger.json --qa /app/output/qa.json --template /input/template.pptx --output-dir /app/output
 python "$SKILL_DIR/scripts/render_talk.py" --pptx /app/output/presentation.pptx --output-dir /app/output --expected-slides "$N" --exporter auto
 ```

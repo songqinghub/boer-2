@@ -150,7 +150,7 @@ def add_page(presentation, page, index, ledger, numbers):
         picture = photo_box(slide, image_path, (left + int(content_w * .54), top, int(content_w * .46), content_h - inch(.25)))
         picture.name = f"Source visual slide {index:03d}"
     if sources:
-        cites = " | ".join(f"{row['evidence_id']}: {row['source_id']} — {row['locator']}" for row in sources)
+        cites = " | ".join(f"{row['evidence_id']}: {row['source_id']} - {row['locator']}" for row in sources)
         textbox(slide, (left, height - inch(.62), content_w, inch(.35)), ["Sources: " + cites], 12)
     notes = speaker_notes(page, sources)
     notes_frame = slide.notes_slide.notes_text_frame
@@ -169,6 +169,7 @@ def add_page(presentation, page, index, ledger, numbers):
         uncertainty=str(page.get("uncertainty") or " ".join(e["uncertainty"] for e in sources)).strip()
         or "No additional uncertainty stated for this administrative page.",
     )
+    if page.get("slide_id") is not None: evidence_map.update(slide_id=page["slide_id"],claim_ids=page.get("claim_ids",[]))
     receipt = dict(slide=index, title=title, layout=master_layout.name,
                    layout_part=str(master_layout.part.partname).lstrip("/"),
                    native_text_shapes=sum(1 for shape in slide.shapes if shape.has_text_frame and shape.text.strip()),
@@ -208,6 +209,11 @@ def build_deck(plan, ledger, template, output, qa=None):
     if template and not template.is_file():
         raise BuildError(f"actual template is missing: {template}")
     presentation = pptx.Presentation(str(template)) if template else pptx.Presentation()
+    from revise import inspect_presentation
+    if plan.get("mode")=="revise" or plan.get("preserve_original"):
+        raise BuildError("Use revise.py for retained slides")
+    if template and inspect_presentation(template,plan.get("mode"))["mode"]=="revise" and ("mode" in plan or "candidate_claims" in plan):
+        raise BuildError("Retained template needs revise")
     slide_ids = presentation.slides._sldIdLst
     for original in list(slide_ids):
         presentation.part.drop_rel(original.rId)

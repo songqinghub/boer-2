@@ -1,0 +1,37 @@
+{
+  "backup_slides": [
+    {
+      "claim": "A second instrument was not tested in the supplied record",
+      "id": "b",
+      "sources": [
+        {
+          "evidence_id": "E2",
+          "locator": "line 2",
+          "source_id": "note"
+        }
+      ],
+      "speaker_notes": "Request replication on a second rig.",
+      "uncertainty": "unknown"
+    }
+  ],
+  "questions": [
+    {
+      "answer_points": [
+        "No repeat on another rig was reported. Transfer is unknown."
+      ],
+      "answerability": "not_answerable",
+      "backup_slide": "b",
+      "challenge_type": "scope",
+      "id": "q",
+      "question": "Can we transfer to another rig?",
+      "sources": [
+        {
+          "evidence_id": "E2",
+          "locator": "line 2",
+          "source_id": "note"
+        }
+      ],
+      "uncertainty": "unknown"
+    }
+  ]
+}

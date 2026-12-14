@@ -62,7 +62,7 @@ def office_pdf(source, target, backend, executable):
         try:
             if presentation is not None:
                 presentation.Close()
-            if app is not None:
+            if app is not None and app.Presentations.Count==0:
                 app.Quit()
         finally:
             pythoncom.CoUninitialize()
@@ -148,7 +148,8 @@ def export(args, report_path):
     executable = args.soffice or tools["soffice"] or tools["libreoffice"]
     backend = args.exporter if args.exporter != "auto" else ("libreoffice" if executable else "python")
     output = args.output_dir.resolve()
-    with tempfile.TemporaryDirectory(prefix=".render-") as directory:
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output, prefix=".render-") as directory:
         stage = Path(directory)
         pdf, png = stage / "presentation.pdf", stage / "previews"
         png.mkdir()

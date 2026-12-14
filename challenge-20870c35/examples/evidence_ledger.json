@@ -1,0 +1,24 @@
+{
+  "evidence": [
+    {
+      "evidence_id": "E1",
+      "excerpt": "A pilot used one imaging rig to read the two sample groups.",
+      "kind": "method",
+      "line": 1,
+      "locator": "line 1",
+      "proposition": "One imaging rig measured both pilot groups.",
+      "source_id": "note",
+      "uncertainty": "Setup details beyond the card are unavailable."
+    },
+    {
+      "evidence_id": "E2",
+      "excerpt": "No repeat on another rig was reported.",
+      "kind": "limitation",
+      "line": 2,
+      "locator": "line 2",
+      "proposition": "The card reports no cross-instrument repeat.",
+      "source_id": "note",
+      "uncertainty": "Cross-instrument performance is unknown."
+    }
+  ]
+}
