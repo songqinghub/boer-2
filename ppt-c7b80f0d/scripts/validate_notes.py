@@ -35,6 +35,13 @@ def _check(notes, result):
                 if isinstance(page, dict) and page.get("slide_id")]
     if expected and headings != expected:
         advisories.append(f"slides.md 页序 ({headings}) 与 result.json ({expected}) 不完全一致")
+    if expected and headings:
+        parts=re.split(r"^###\s+(S\d+)\b",notes,flags=re.M)
+        by_page=dict(zip(parts[1::2],parts[2::2]))
+        for p in payload["slides"]:
+            sid=p["slide_id"]
+            if set(ID_RE.findall(by_page.get(sid,'')))!=set(p.get("evidence_refs",[])):
+                problems.append("notes/evidence mismatch "+sid)
     for label, messages in (("FAIL", problems), ("WARN", advisories)):
         for message in messages:
             print(f"[{label}] {message}")

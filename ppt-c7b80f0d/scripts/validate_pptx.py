@@ -124,6 +124,55 @@ def _check(pages, result, case):
     return 0
 
 
+def audit(path,doc,case,root,md):
+    from pptx import Presentation
+    from deck_ir import unique,fresh,markdown,need,inside
+    from build_deck import inventory,record,diff
+    from template_geometry import box
+    prs=Presentation(str(path))
+    pages=doc['result']['slides']
+    issues=[]
+    need(len(prs.slides)==len(pages),'page count')
+    need(md.read_text(encoding='utf8')==markdown(pages),'changed script')
+    prev=Presentation(str(inside(root,doc['starter']))) if doc.get('starter') else None
+    ev=unique(doc['evidence'],'evidence_id')
+    for p,sl in zip(pages,prs.slides):
+        sid=p['slide_id']
+        fresh(p,ev)
+        if prev:
+            original=prev.slides[p['sequence']-1]
+            need(original.slide_id==sl.slide_id==p['original_id'],'page identity')
+            diff(inventory(original),inventory(sl),[] if p.get('locked') else p.get('allow',[]))
+        shapes={sid+'/'+str(s.shape_id):record(s) for s in sl.shapes}
+        need(shapes==p['object_map'],'object map '+sid)
+        notes=inventory(sl)['notes']
+        need(notes==p['speaker_notes'],'notes '+sid)
+        texts=[s.text for s in sl.shapes if s.has_text_frame]
+        need(p['title'] in texts and p['claim']==p['title'],'title '+sid)
+        for text in p['key_points']:need(any(text in t for t in texts),'body '+sid)
+        for a in p['assets']:
+            if a['kind'] in ('image','crop'):
+                need(any(x.get('image')==a['sha256'] for x in shapes.values()),'picture '+sid)
+            elif a['kind']=='table':
+                need(any(x.get('cells')==[[str(v) for v in row] for row in a['rows']] for x in shapes.values()),'table '+sid)
+            else:
+                need(any([list(series.values) for series in s.chart.series]==[list(map(float,col)) for col in list(zip(*a['rows'][1:]))[1:]] for s in sl.shapes if s.has_chart),'chart '+sid)
+        for s in sl.shapes:
+            b=box(s)
+            if not b:continue
+            if min(b)<-0.5 or b[2]>prs.slide_width.pt+.5 or b[3]>prs.slide_height.pt+.5:issues.append([sid,s.name,'outside',b])
+            if not s.has_text_frame:continue
+            height=0
+            for para in s.text_frame.paragraphs:
+                size=max([r.font.size.pt for r in para.runs if r.font.size] or [16])
+                if size<14 and s.name.endswith('/body'):issues.append([sid,s.name,'small',b])
+                width=size*sum(1 if ord(c)>255 else .52 for c in para.text)
+                import math
+                height+=size*1.12*max(1,math.ceil(width/max(1,b[2]-b[0]-4)))
+            if s.text and height>b[3]-b[1]+1:issues.append([sid,s.name,'capacity',b])
+    need(_check(inspect_pptx_slides(path),doc,case)==0,'structural validation')
+    return issues
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="校验 deck.pptx 实体文件完整性、同步性与排版风险")
     parser.add_argument("pptx", help="deck.pptx 路径")

@@ -47,6 +47,12 @@ def inspect_with_pptx(pptx_path: Path) -> dict:
                         placeholders=[_shape_info(shape) for shape in layout.placeholders])
                    for i, layout in enumerate(master.slide_layouts)]
         description["masters"].append(dict(master_index=n, layouts=layouts))
+    from template_geometry import geometry
+    for mi,master in enumerate(deck.slide_masters):
+        for li,layout in enumerate(master.slide_layouts):
+            description['masters'][mi]['layouts'][li].update(geometry(deck,layout))
+    for info,slide in zip(description['existing_slides'],deck.slides):
+        info.update(original_id=slide.slide_id,objects=[dict(id=x.shape_id,name=x.name,text=x.text if x.has_text_frame else '') for x in slide.shapes])
     return description
 
 
