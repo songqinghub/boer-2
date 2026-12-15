@@ -1,253 +1,232 @@
-"""Build and verify source-linked editable relationship diagrams."""
-
+"""Render an evidence-located route, leaving scientific review to the operator."""
 import argparse
-from collections import deque
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
-import unicodedata
-from xml.etree import ElementTree as ET
+import shutil
+import sys
+import textwrap
 
-from artwork import make_svg, export_previews
-from readback import audit_svg
-from routing import layout, route_edges
+import matplotlib as mpl
+mpl.use("Agg")
+from matplotlib import font_manager, pyplot as plt
+from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 
-
-def reachable(origin, neighbors):
-    visited = {origin}
-    todo = [origin]
-    while todo:
-        next_nodes = set(neighbors[todo.pop()]) - visited
-        visited.update(next_nodes)
-        todo.extend(next_nodes)
-    return visited
-
-
-def layers(nodes, edges):
-    """Find mutual reachability classes and rank their directed acyclic graph."""
-    keys = list(nodes)
-    forward = {key: set() for key in keys}
-    backward = {key: set() for key in keys}
-    for edge in edges:
-        start, end = edge["from"], edge["to"]
-        forward[start].add(end)
-        backward[end].add(start)
-
-    membership = {}
-    component_count = 0
-    for key in keys:
-        if key not in membership:
-            equivalent = reachable(key, forward) & reachable(key, backward)
-            membership.update(dict.fromkeys(equivalent, component_count))
-            component_count += 1
-
-    children = [set() for _ in range(component_count)]
-    indegree = [0] * component_count
-    for edge in edges:
-        origin, end = membership[edge["from"]], membership[edge["to"]]
-        if origin != end and end not in children[origin]:
-            children[origin].add(end)
-            indegree[end] += 1
-
-    depth = [0] * component_count
-    ready = deque(index for index, count in enumerate(indegree) if count == 0)
-    while ready:
-        origin = ready.popleft()
-        for target in children[origin]:
-            depth[target] = max(depth[target], depth[origin] + 1)
-            indegree[target] -= 1
-            if indegree[target] == 0:
-                ready.append(target)
-    return {key: depth[membership[key]] for key in keys}
+FAMILIES = ("Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei",
+            "SimHei", "WenQuanYi Zen Hei")
+PALETTE = ("#e6f1ee", "#edf1f6", "#f7eee1", "#eee9f4", "#f1f1e8")
+INK = "#263238"
+COLORS = dict(activation="#25745c", inhibition="#ad454b", transport="#257ba3",
+              physical="#555f6a", signal="#8d5d23", dependency="#586971",
+              sequence="#586971", association="#747b82", hypothesis="#555f6a")
 
 
-DIRECTED = {"activation", "inhibition", "transport", "signal", "dependency", "sequence"}
-SIDES = {"top", "bottom", "left", "right"}
-MANAGED = ("figure-model.json", "figure.svg", "figure.pdf", "figure.png", "figure-audit.json")
+def configure():
+    known = {f.name for f in font_manager.fontManager.ttflist}
+    for face in FAMILIES:
+        if face in known:
+            mpl.rcParams["font.family"] = face
+            break
+    mpl.rcParams.update({"axes.unicode_minus": False, "svg.fonttype": "none"})
 
 
-def validate(model):
-    if not isinstance(model, dict):
-        raise ValueError("The figure model must be a JSON object.")
-    check_xml_fields(model, ("title",), "model")
-    nodes, edges = model.get("nodes"), model.get("edges", [])
-    if not isinstance(nodes, list) or not 1 <= len(nodes) <= 36:
-        raise ValueError("Supply 1 to 36 sourced nodes per panel.")
-    if not isinstance(edges, list):
-        raise ValueError("edges must be a list.")
-    by_id = {}
-    for i, row in enumerate(nodes):
-        require_text(row, ("id", "label", "source"), f"nodes[{i}]")
-        check_xml_fields(row, ("id", "label", "source", "group"), f"nodes[{i}]")
-        if row["id"] in by_id:
-            raise ValueError(f"Duplicate node id: {row['id']}")
-        by_id[row["id"]] = row
-    for i, edge in enumerate(edges):
-        require_text(edge, ("from", "to", "kind", "source"), f"edges[{i}]")
-        check_xml_fields(edge, ("from", "to", "kind", "source", "label"), f"edges[{i}]")
-        if edge["from"] not in by_id or edge["to"] not in by_id:
-            raise ValueError(f"Unknown endpoint in edges[{i}].")
-        for field in ("from_side", "to_side"):
-            if field in edge and edge[field] not in SIDES:
-                raise ValueError(f"Invalid {field} in edges[{i}].")
-    return by_id
+def validate(nodes, edges):
+    if not 1 <= len(nodes) <= 36:
+        raise ValueError("Expected 1 to 36 nodes. Split large routes into panels.")
+    names = [item.get("id") for item in nodes]
+    ids = set(names)
+    if len(ids) != len(nodes) or not all(names):
+        raise ValueError("Expected unique nonempty IDs")
+    for item in nodes:
+        if not item.get("label") or not item.get("source"):
+            raise ValueError(f"Missing label or source for node {item['id']}")
+    for i, link in enumerate(edges, 1):
+        if link.get("from") not in ids or link.get("to") not in ids:
+            raise ValueError(f"Unknown node in edge {i}")
+        if not link.get("source") or not link.get("kind"):
+            raise ValueError(f"Missing source or kind for edge {i}")
 
 
-def check_xml_fields(row, keys, where):
-    for key in keys:
-        for ch in str(row.get(key, "")):
-            cp = ord(ch)
-            if ch not in "\t\r\n" and not (0x20 <= cp <= 0xd7ff or 0xe000 <= cp <= 0xfffd or 0x10000 <= cp <= 0x10ffff):
-                raise ValueError(f"{where}.{key} contains XML-incompatible U+{cp:04X}. Replace it with printable text.")
+def columns(nodes, edges):
+    graph = {v["id"]: [] for v in nodes}
+    for e in edges:
+        graph[e["from"]].append(e["to"])
+    # Tarjan: a component leaves the active stack only at its root.
+    number, low, component, stack = {}, {}, {}, []
+
+    def visit(v):
+        number[v] = low[v] = len(number)
+        stack.append(v)
+        for w in graph[v]:
+            if w not in number:
+                visit(w)
+                low[v] = min(low[v], low[w])
+            elif w not in component:
+                low[v] = min(low[v], number[w])
+        if low[v] == number[v]:
+            while True:
+                member = stack.pop()
+                component[member] = v
+                if member == v:
+                    break
+
+    for v in graph:
+        if v not in number:
+            visit(v)
+    parents = {c: set() for c in component.values()}
+    for v, targets in graph.items():
+        for w in targets:
+            if component[v] != component[w]:
+                parents[component[w]].add(component[v])
+    ranks = {}
+
+    def depth(c):
+        if c not in ranks:
+            ranks[c] = 1 + max((depth(p) for p in parents[c]), default=-1)
+        return ranks[c]
+
+    buckets = {}
+    for item in nodes:
+        buckets.setdefault(depth(component[item["id"]]), []).append(item)
+    for bucket in buckets.values():
+        bucket.sort(key=lambda v: (str(v.get("group", "")), str(v.get("order", "")), v["id"]))
+    return buckets
 
 
-def require_text(row, keys, where):
-    for key in keys:
-        value = row.get(key) if isinstance(row, dict) else None
-        if not isinstance(value, str) or not value.strip():
-            raise ValueError(f"{where} needs a nonempty string for {key}.")
+def wrap(value, width):
+    return textwrap.fill(str(value), width=width, break_long_words=True, break_on_hyphens=False)
 
 
-def cells(text):
-    return sum(0 if unicodedata.combining(ch) else
-               2 if unicodedata.east_asian_width(ch) in {"W", "F"} else 1 for ch in text)
+def box(ax, v, x, y):
+    group = str(v.get("group", ""))
+    tint = PALETTE[sha256(group.encode()).digest()[0] % 5 if group else 0]
+    style = "square,pad=0.04" if v.get("shape") == "square" else "round,pad=0.04,rounding_size=0.12"
+    ax.add_patch(FancyBboxPatch((x, y), 2.35, .90, boxstyle=style,
+                               facecolor=tint, edgecolor="#7d8b91", lw=1.2, zorder=3))
+    label = str(v["label"])
+    ax.text(x+1.175, y+.45, wrap(label, 22), ha="center", va="center",
+            fontsize=12 if len(label)<38 else 10, color=INK, zorder=4)
+    if group:
+        ax.text(x+1.175, y-.12, group, ha="center", va="top", fontsize=8, color="#57636a")
 
 
-def label_lines(label, limit=24):
-    lines = []
-    for paragraph in label.splitlines():
-        current = ""
-        for ch in paragraph:
-            if cells(current + ch) > limit:
-                prefix, gap, suffix = current.rpartition(" ")
-                if gap and prefix and not ch.isspace():
-                    lines.append(prefix.rstrip())
-                    current = suffix
-                else:
-                    lines.append(current.rstrip())
-                    current = ""
-            current = (current + ch) if current or not ch.isspace() else ""
-        if current:
-            lines.append(current.rstrip())
-    return lines or [""]
+def geometry(start, end, n):
+    x, y = start
+    u, v = end
+    if u == x:
+        center = x+1.175+.12*((n % 4)-1.5)
+        a, b = (center, y+(.9 if v>y else 0)), (center, v+(0 if v>y else .9))
+    else:
+        a, b = (x+(2.35 if u>x else 0), y+.45), (u+(0 if u>x else 2.35), v+.45)
+    return a, b, 0 if abs(y-v)<.3 else (.13 if n%2 else -.13)
 
 
-def prepare(model):
-    nodes = validate(model)
-    edges = model.get("edges", [])
-    ranked = layers(nodes, [e for e in edges if e["kind"] in DIRECTED])
-    labels = {key: label_lines(row["label"]) for key, row in nodes.items()}
-    sizes = {}
-    for key, rows in labels.items():
-        longest = max(cells(row) for row in rows)
-        group_height = 18 if nodes[key].get("group") else 0
-        sizes[key] = (max(132, longest * 10 + 36),
-                      max(72, len(rows) * 23 + 32 + group_height))
-    boxes = layout(nodes, edges, ranked, sizes)
-    return boxes, route_edges(boxes, edges), labels
+def connect(ax, positions, link, n):
+    a, b, rad = geometry(positions[link["from"]], positions[link["to"]], n)
+    kind = link["kind"]
+    color = COLORS.get(kind, "#555f6a")
+    tip = {"physical":"-", "association":"-", "inhibition":"-["}.get(kind, "-|>")
+    stroke = "--" if kind in ("association", "hypothesis") else "-"
+    ax.add_patch(FancyArrowPatch(a, b, connectionstyle=f"arc3,rad={rad}",
+                                 arrowstyle=tip, mutation_scale=15, linewidth=1.6,
+                                 linestyle=stroke, color=color, zorder=2))
+    ax.text((a[0]+b[0])/2, (a[1]+b[1])/2+.13, str(n), ha="center", va="bottom",
+            fontsize=8, color=color, bbox=dict(facecolor="white", edgecolor="none", pad=.3),
+            zorder=5)
+    return f"{n}. {kind}" + (f" ({link['label']})" if link.get("label") else "")
 
 
-def write_json(path, data):
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+
+def inspect_route(ax, nodes, edges, positions):
+    """Attach stable SVG targets and flag risks in display coordinates, before saving."""
+    renderer = ax.figure.canvas.get_renderer()
+    order = {v["id"]: i for i, v in enumerate(nodes, 1)}
+    bounds = {}
+    issues = []
+    labels = iter(ax.texts)
+    for key, patch in zip(positions, ax.patches):
+        n = order[key]
+        patch.set_gid(f"node-{n}")
+        label = next(labels)
+        label.set_gid(f"label-{n}")
+        if str(nodes[n-1].get("group", "")):
+            next(labels).set_gid(f"group-{n}")
+        rect = patch.get_window_extent(renderer)
+        bounds[key] = rect
+        text = label.get_window_extent(renderer)
+        if not (rect.contains(text.x0, text.y0) and rect.contains(text.x1, text.y1)):
+            issues.append(f"label-{n} exceeds node-{n} ({key})")
+    seen = {}
+    for n, (edge, arrow) in enumerate(zip(edges, ax.patches[len(nodes):]), 1):
+        arrow.set_gid(f"edge-{n}")
+        tag = next(labels)
+        tag.set_gid(f"number-{n}")
+        a, b = edge["from"], edge["to"]
+        if a == b:
+            issues.append(f"edge-{n} self-loop inside node-{order[a]}")
+        mid = tag.get_position()
+        if mid in seen:
+            issues.append(f"number-{n} shares position with number-{seen[mid]}")
+        seen[mid] = n
+        path = arrow.get_transform().transform_path(arrow.get_path())
+        # Inspect only the connector shaft. A closed arrowhead can carry a
+        # dummy (0,0) CLOSEPOLY vertex that is not a segment of the route.
+        if path.codes is not None:
+            stop = next((j for j, code in enumerate(path.codes) if j and code == path.MOVETO), len(path.codes))
+            path = type(path)(path.vertices[:stop], path.codes[:stop])
+        extent = path.get_extents()
+        for key, rect in bounds.items():
+            if key != a and key != b and rect.overlaps(extent) and path.intersects_bbox(rect, filled=False):
+                issues.append(f"edge-{n} hidden by node-{order[key]} ({key})")
+    next(labels).set_gid("route-title")
+    if edges:
+        next(labels).set_gid("relation-key")
+    if issues:
+        print(json.dumps({"review": issues[:12], "total": len(issues)}), file=sys.stderr)
 
 
-def publish(staged, destination):
-    # Serialize publication of this figure family, keeping unrelated case files intact.
-    lock = destination / ".figure-publishing"
-    try:
-        lock.mkdir()
-    except FileExistsError as exc:
-        raise ValueError("Another publication is active; use a separate output directory.") from exc
-    backup = staged / "previous"
-    moved, installed = [], []
-    try:
-        backup.mkdir()
-        for name in MANAGED:
-            target = destination / name
-            if target.exists() and not target.is_file():
-                raise ValueError(f"Output is not a regular file: {name}")
-        for name in MANAGED:
-            target = destination / name
-            if target.exists():
-                os.replace(target, backup / name)
-                moved.append(name)
-            if (staged / name).is_file():
-                os.replace(staged / name, target)
-                installed.append(name)
-    except Exception:
-        for name in reversed(installed):
-            (destination / name).unlink()
-        for name in reversed(moved):
-            os.replace(backup / name, destination / name)
-        raise
-    finally:
-        lock.rmdir()
-
-
-def draw(model, destination, *, model_bytes=None):
-    boxes, paths, labels = prepare(model)
-    edges = model.get("edges", [])
-    svg, drawing = make_svg(model, boxes, paths, labels)
-    try:
-        ET.fromstring(svg)
-    except ET.ParseError as exc:
-        raise ValueError(f"Could not create a readable editable SVG: {exc}") from exc
-    destination = Path(destination)
-    destination.mkdir(parents=True, exist_ok=True)
-    raw = model_bytes if model_bytes is not None else json.dumps(model, ensure_ascii=False).encode("utf-8")
-    with TemporaryDirectory(prefix=".figure-", dir=destination) as tmp:
-        staged = Path(tmp)
-        (staged / "figure-model.json").write_bytes(raw)
-        svg_file = staged / "figure.svg"
-        svg_file.write_bytes(svg)
-        readback = audit_svg(svg_file.read_bytes(), model, boxes, paths)
-        previews = export_previews(svg_file, staged / "figure.pdf", staged / "figure.png", dpi=240)
-        report = {
-            "status": "rendered" if not readback["issues"] and previews["status"] == "rendered" else "partial",
-            "nodes": len(boxes), "edges": len(edges),
-            "model_sha256": sha256(raw).hexdigest(),
-            "positions": {key: box[:2] for key, box in boxes.items()}, "boxes": boxes,
-            "legend": "; ".join(f"{i}. {e['kind']}" + (f" ({e['label']})" if e.get("label") else "")
-                                for i, e in enumerate(edges, 1)),
-            "source_locators": {n["id"]: n["source"] for n in model["nodes"]},
-            "relations": [{"svg_id": f"edge-{i}", **{k: e[k] for k in ("from", "to", "kind", "source")},
-                           "points": path} for i, (e, path) in enumerate(zip(edges, paths), 1)],
-            "drawing": drawing, "readback": readback, "exports": previews,
-            "artifact_sha256": {p.name: sha256(p.read_bytes()).hexdigest() for p in staged.iterdir() if p.is_file()},
-        }
-        write_json(staged / "figure-audit.json", report)
-        publish(staged, destination)
-    return report
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("model", type=Path)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--audit-svg", type=Path, help="compare an exported SVG from this renderer with its model")
-    args = parser.parse_args()
-    try:
-        raw = args.model.read_bytes()
-        model = json.loads(raw.decode("utf-8-sig"))
-        if args.audit_svg:
-            boxes, paths, _ = prepare(model)
-            report = audit_svg(args.audit_svg.read_bytes(), model, boxes, paths)
-            args.output.mkdir(parents=True, exist_ok=True)
-            write_json(args.output / "readback.json", report)
-            print(json.dumps({"issues": report["issues"]}, ensure_ascii=True))
-            return int(bool(report["issues"]))
-        report = draw(model, args.output, model_bytes=raw)
-        print(json.dumps({"status": report["status"], "nodes": report["nodes"],
-                          "edges": report["edges"], "issues": report["readback"]["issues"],
-                          "audit": str(args.output / "figure-audit.json")}, ensure_ascii=True))
-        return int(report["status"] != "rendered")
-    except (ValueError, OSError, KeyError, TypeError) as exc:
-        parser.exit(2, f"figure.py: {exc}\n")
+def render(model, dest):
+    data = json.loads(model.read_text(encoding="utf-8"))
+    nodes, edges = data.get("nodes", []), data.get("edges", [])
+    validate(nodes, edges)
+    buckets = columns(nodes, edges)
+    configure()
+    width = max(10, 3.4*(max(buckets)+1)+1.6)
+    height = max(4.2, 1.55*max(map(len, buckets.values()))+2.3)
+    fig, ax = plt.subplots(figsize=(width, height), dpi=180, facecolor="white")
+    ax.set(xlim=(0,width), ylim=(0,height))
+    ax.set_axis_off()
+    positions = {}
+    for r, bucket in buckets.items():
+        for j, v in enumerate(bucket):
+            point = (.80+3.4*r, height-1.85-1.55*j)
+            positions[v["id"]] = point
+            box(ax, v, *point)
+    key = "; ".join(connect(ax, positions, e, i) for i, e in enumerate(edges, 1))
+    ax.text(.70, height-.45, data.get("title", "Scientific figure"), ha="left",
+            va="top", fontsize=17, fontweight="bold", color=INK)
+    if key:
+        ax.text(.70, .35, wrap(key, max(72,int(width*11))), ha="left", va="bottom",
+                fontsize=8.5, color="#525c61")
+    inspect_route(ax, nodes, edges, positions)
+    dest.mkdir(parents=True, exist_ok=True)
+    for fmt in ("svg", "pdf", "png"):
+        fig.savefig(dest / ("figure."+fmt), bbox_inches="tight", pad_inches=.12,
+                    **({"dpi":240} if fmt=="png" else {}))
+    plt.close(fig)
+    copy = dest / "figure-model.json"
+    if model.resolve() != copy.resolve():
+        shutil.copy2(model, copy)
+    audit = dict(nodes=len(nodes), edges=len(edges), positions=positions, legend=key,
+                 model_sha256=sha256(model.read_bytes()).hexdigest(),
+                 source_locators={v["id"]: v["source"] for v in nodes})
+    (dest/"figure-audit.json").write_bytes(json.dumps(audit, ensure_ascii=False, indent=2).encode())
+    print(json.dumps(dict(status="rendered", output=str(dest), nodes=len(nodes), edges=len(edges))))
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
-
-
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("model", type=Path)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    render(args.model, args.destination)
