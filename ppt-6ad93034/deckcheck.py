@@ -1,120 +1,79 @@
-"""Audit a deck's geometry and typography. Run with a PPTX and a report directory."""
-
-import json
-import hashlib
-import sys
+"""Read-only presentation geometry and typography checks."""
+import argparse
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
-from pptx.util import Emu
-
-TOLERANCE = Emu(9525)
-MIN_TYPE_PT = 8.0
-EMU_PER_INCH = 914400
-MAX_PICTURE_DISTORTION = 0.05
 
 
-def page_numbers_present(slides):
-    def looks_numbered(shape):
-        if not shape.has_text_frame:
-            return False
-        label = shape.text_frame.text.strip()
-        return len(label) <= 3 and label.isdigit()
-    return sum(any(looks_numbered(shape) for shape in page.shapes) for page in slides)
-
-
-def _has_title_slot(shape):
-    if shape.is_placeholder:
-        try:
-            return shape.placeholder_format.type in (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE)
-        except (ValueError, KeyError):
-            pass
-    return False
-
-
-def _distortion(shape):
-    if shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
-        try:
-            width, height = shape.image.size
-            if height and shape.height:
-                visible_w = 1 - shape.crop_left - shape.crop_right
-                visible_h = 1 - shape.crop_top - shape.crop_bottom
-                if min(visible_w, visible_h) <= 0:
-                    return None
-                native = width * visible_w / (height * visible_h)
-                return abs(shape.width / shape.height - native) / native
-        except (ValueError, AttributeError):
-            pass
-    return None
-
-
-def _page(slide, number, width, height, hard, soft):
-    outside, pictures, sizes = [], [], []
-    title = False
-    text_count = 0
-    for shape in slide.shapes:
-        try:
-            x, y, w, h = shape.left, shape.top, shape.width, shape.height
-        except (AttributeError, ValueError, KeyError):
-            x = y = w = h = None
-        if None in (x, y, w, h):
-            soft.append(f"slide {number}: unresolved geometry for {shape.name}")
-        elif min(x, y) < -TOLERANCE or x + w > width + TOLERANCE or y + h > height + TOLERANCE:
-            outside.append(shape.name)
-        if shape.has_text_frame and shape.text_frame.text.strip():
-            text_count += 1
-            sizes.extend(run.font.size.pt for para in shape.text_frame.paragraphs for run in para.runs
-                         if run.font.size is not None)
-        if _has_title_slot(shape):
-            title = True
-        error = _distortion(shape)
-        if error is not None:
-            pictures.append(dict(name=shape.name, distortion=round(error, 4)))
-            if error > MAX_PICTURE_DISTORTION:
-                hard.append(f'slide {number}: picture "{shape.name}" stretched {error:.1%}')
-    minimum = min(sizes, default=None)
-    if outside:
-        hard.append(f"slide {number}: {len(outside)} shape(s) outside the canvas: {outside[:4]}")
-    if minimum is not None and minimum < MIN_TYPE_PT:
-        hard.append(f"slide {number}: smallest type {minimum} pt (floor {MIN_TYPE_PT})")
-    if not title:
-        soft.append(f"slide {number}: no title placeholder")
-    return dict(page=number, shapes=len(slide.shapes), text_runs=text_count, min_pt=minimum,
-                title_slot=title, overflow=outside, pictures=pictures)
-
-
-def audit(deck_path, report_dir):
-    path, target = Path(deck_path), Path(report_dir)
-    target.mkdir(parents=True, exist_ok=True)
-    deck = Presentation(path)
-    width, height = deck.slide_width, deck.slide_height
-    slides = list(deck.slides)
-    hard, warnings = [], []
-    pages = [_page(s, i, width, height, hard, warnings) for i, s in enumerate(slides, 1)]
-    numbered = page_numbers_present(slides)
-    if len(pages) >= 3 and numbered < len(pages) - 1:
-        warnings.append(f"page numbers found on {numbered}/{len(pages)} slides")
-    if not pages:
-        hard.append("deck has no slides")
-    report = dict(deck=str(path), deck_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
-                  checked_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                  slides=len(pages), size_inch=[round(n / EMU_PER_INCH, 2) for n in (width, height)],
-                  masters=len(deck.slide_masters), layout_count=sum(len(m.slide_layouts) for m in deck.slide_masters),
-                  page_number_slides=numbered, hard_defects=hard, warnings=warnings, ok=not hard, pages=pages)
-    (target / "deck-audit.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
-    summary = {k: report[k] for k in ("ok", "slides", "hard_defects", "warnings")}
-    print(json.dumps(summary, ensure_ascii=False, indent=2))
-    return report
-
-
-def main():
-    if len(sys.argv) != 3:
-        raise SystemExit("usage: python deckcheck.py deck.pptx report-dir")
-    report = audit(*sys.argv[1:])
-    raise SystemExit(0 if report["ok"] else 1)
+def check(path, dest):
+    dest.mkdir(parents=True, exist_ok=True)
+    doc = Presentation(path)
+    width, height = doc.slide_width, doc.slide_height
+    hard, warnings, pages = [], [], []
+    numbered = 0
+    count = len(doc.slides)
+    if not count:
+        hard.append("No slides")
+    for n, slide in enumerate(doc.slides, 1):
+        overflow, pictures, sizes = [], [], []
+        title = number = False
+        texts = 0
+        for s in slide.shapes:
+            x, y, w, h = s.left or 0, s.top or 0, s.width or 0, s.height or 0
+            if max(-x, -y, x+w-width, y+h-height) > 9525:
+                overflow.append(s.name)
+            if s.is_placeholder:
+                try:
+                    if s.placeholder_format.type in (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE):
+                        title = True
+                except (KeyError, ValueError):
+                    pass
+            if s.has_text_frame and (text := s.text.strip()):
+                texts += 1
+                number |= text.isdigit() and len(text) <= 3
+                sizes.extend((r.font.size.pt, s.name) for p in s.text_frame.paragraphs
+                             for r in p.runs if r.font.size is not None)
+            if s.shape_type == MSO_SHAPE_TYPE.PICTURE and h:
+                try:
+                    px, py = s.image.size
+                    if not px or not py:
+                        continue
+                    ratio = px / py
+                    delta = abs(w / h - ratio) / ratio
+                except (AttributeError, ValueError):
+                    continue
+                pictures.append(dict(name=s.name, distortion=round(delta, 4)))
+                if delta > .05:
+                    hard.append(f"Page {n}: {s.name} distortion {delta:.1%}")
+        minimum, name = min(sizes, default=(None, None))
+        if overflow:
+            hard.append(f"Page {n}: overflow {len(overflow)}: {', '.join(overflow[:4])}")
+        if minimum is not None and minimum < 8:
+            hard.append(f"Page {n}: {name} small type {minimum} pt")
+        if not title:
+            warnings.append(f"Page {n}: missing title placeholder")
+        numbered += number
+        pages.append(dict(page=n, shapes=len(slide.shapes), text_runs=texts,
+                          min_pt=minimum, title_slot=title, overflow=overflow, pictures=pictures))
+    if count >= 3 and numbered < count - 1:
+        warnings.append(f"Possible missing page numbers: {numbered}/{count}")
+    return dict(deck=str(path), checked_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                slides=count, size_inch=[round(v/914400, 2) for v in (width, height)],
+                masters=len(doc.slide_masters), layout_count=sum(len(m.slide_layouts) for m in doc.slide_masters),
+                page_number_slides=numbered, hard_defects=hard, warnings=warnings, ok=not hard, pages=pages)
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("deck", type=Path)
+    parser.add_argument("report_dir", type=Path)
+    args = parser.parse_args()
+    result = check(args.deck, args.report_dir)
+    (args.report_dir / "deck-audit.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({k: len(result[k]) if isinstance(result[k], list) else result[k]
+                      for k in ("ok", "slides", "hard_defects", "warnings")}))
+    raise SystemExit(0 if result["ok"] else 1)
