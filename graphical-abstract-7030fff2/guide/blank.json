@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0.0",
+  "case_id": "",
+  "diagram_type": "graphical_abstract",
+  "title": "",
+  "subtitle": "",
+  "journal_preset": "elsevier_ga",
+  "layout": {
+    "mode": "four_stage",
+    "h_gap": 34,
+    "v_gap": 24,
+    "show_stage_arrows": true
+  },
+  "canvas": {},
+  "sources": [],
+  "panels": [],
+  "nodes": [],
+  "edges": [],
+  "embedded_bars": [],
+  "insets": [],
+  "scale_bar": {},
+  "annotations": [],
+  "legend": [],
+  "uncertainties": []
+}

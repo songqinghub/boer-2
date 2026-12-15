@@ -1,0 +1,112 @@
+{
+  "case_id": "demo",
+  "title": "示意 · 同一光源下的滤片读数",
+  "layout": {
+    "mode": "three_stage"
+  },
+  "sources": [
+    {
+      "file": "record.md",
+      "id": "note"
+    },
+    {
+      "file": "signal.csv",
+      "id": "data"
+    }
+  ],
+  "panels": [
+    {
+      "id": "problem",
+      "role": "problem",
+      "title": "问题",
+      "source_ref": {
+        "file": "record.md",
+        "location": "第 2 行",
+        "evidence": "暗室同一光源，两种滤片各一次"
+      },
+      "takeaway": "比较两个读数"
+    },
+    {
+      "id": "method",
+      "role": "method",
+      "title": "测量",
+      "source_ref": {
+        "file": "record.md",
+        "location": "第 2 行",
+        "evidence": "暗室同一光源，两种滤片各一次"
+      },
+      "takeaway": "每片一次"
+    },
+    {
+      "id": "results",
+      "role": "results",
+      "title": "比较",
+      "source_ref": {
+        "file": "signal.csv",
+        "location": "第 2–3 行",
+        "evidence": "A 6 mV，B 9 mV"
+      },
+      "takeaway": "仅限本次观测"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "filters",
+      "panel": "problem",
+      "entity_type": "problem",
+      "label": "滤片 A 与 B",
+      "source_ref": {
+        "file": "record.md",
+        "location": "第 2 行",
+        "evidence": "暗室同一光源，两种滤片各一次"
+      }
+    },
+    {
+      "id": "light",
+      "panel": "method",
+      "label": "暗室同一光源",
+      "entity_type": "method",
+      "source_ref": {
+        "file": "record.md",
+        "location": "第 2 行",
+        "evidence": "暗室同一光源，两种滤片各一次"
+      }
+    }
+  ],
+  "embedded_bars": [
+    {
+      "id": "reading",
+      "panel": "results",
+      "unit": "mV",
+      "items": [
+        {
+          "label": "A",
+          "value": 6,
+          "color": "#0072B2"
+        },
+        {
+          "label": "B",
+          "value": 9,
+          "color": "#009E73"
+        }
+      ],
+      "source_ref": {
+        "file": "signal.csv",
+        "location": "第 2–3 行",
+        "evidence": "A 6 mV，B 9 mV"
+      }
+    }
+  ],
+  "legend": [
+    {
+      "kind": "series",
+      "label": "A",
+      "color": "#0072B2"
+    },
+    {
+      "kind": "series",
+      "label": "B",
+      "color": "#009E73"
+    }
+  ]
+}

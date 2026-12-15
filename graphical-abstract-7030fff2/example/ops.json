@@ -1,0 +1,8 @@
+[
+  {
+    "op": "update_text",
+    "target_id": "node-light",
+    "new_text": "暗室 · 同一光源",
+    "reason": "仅调整方法短语的分隔"
+  }
+]

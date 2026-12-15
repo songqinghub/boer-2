@@ -1,0 +1,287 @@
+{
+  "units": [
+    "width_mm",
+    "max_height_mm",
+    "min_font_pt",
+    "min_stroke_pt",
+    "min_dpi"
+  ],
+  "presets": {
+    "elsevier_ga": [
+      180,
+      135,
+      6,
+      0.35,
+      300
+    ],
+    "acs_toc": [
+      165,
+      95,
+      5.5,
+      0.35,
+      300
+    ],
+    "cell_ga": [
+      150,
+      155,
+      6,
+      0.35,
+      300
+    ],
+    "nature_double": [
+      183,
+      247,
+      5,
+      0.25,
+      300
+    ],
+    "nature_single": [
+      89,
+      247,
+      5,
+      0.25,
+      300
+    ],
+    "nature_onehalf": [
+      120,
+      247,
+      5,
+      0.25,
+      300
+    ],
+    "science_double": [
+      178,
+      230,
+      5.5,
+      0.3,
+      300
+    ],
+    "slide_16x9": [
+      254,
+      143,
+      8,
+      0.5,
+      200
+    ]
+  },
+  "entities": {
+    "molecule": [
+      "pill",
+      "#E0F2FE",
+      "#0072B2"
+    ],
+    "ligand": [
+      "pill",
+      "#FEF3C7",
+      "#D97706"
+    ],
+    "condition": [
+      "pill",
+      "#F1F5F9",
+      "#475569"
+    ],
+    "protein": [
+      "round",
+      "#E8F4FD",
+      "#0072B2"
+    ],
+    "method": [
+      "round",
+      "#E0F2FE",
+      "#0072B2"
+    ],
+    "process": [
+      "round",
+      "#F0FDF4",
+      "#009E73"
+    ],
+    "problem": [
+      "round",
+      "#FFF7ED",
+      "#D55E00"
+    ],
+    "kinase": [
+      "hexagon",
+      "#EDE9FE",
+      "#6D28D9"
+    ],
+    "material": [
+      "hexagon",
+      "#E0F2FE",
+      "#0284C7"
+    ],
+    "receptor": [
+      "receptor",
+      "#FFEDD5",
+      "#D55E00"
+    ],
+    "gene": [
+      "gene",
+      "#F3E8FF",
+      "#7C3AED"
+    ],
+    "cell": [
+      "ellipse",
+      "#ECFDF5",
+      "#009E73"
+    ],
+    "sample": [
+      "cylinder",
+      "#FEF9C3",
+      "#B45309"
+    ],
+    "tissue": [
+      "double",
+      "#FEF2F2",
+      "#D55E00"
+    ],
+    "device": [
+      "double",
+      "#F1F5F9",
+      "#334155"
+    ],
+    "finding": [
+      "double",
+      "#F5F3FF",
+      "#6D28D9"
+    ],
+    "phenotype": [
+      "double",
+      "#ECFDF5",
+      "#009E73"
+    ],
+    "metric": [
+      "card",
+      "#ECFDF5",
+      "#009E73"
+    ],
+    "default": [
+      "round",
+      "#F8FAFC",
+      "#475569"
+    ]
+  },
+  "edges": {
+    "causal": [
+      "arrow",
+      "#0072B2",
+      2,
+      ""
+    ],
+    "activates": [
+      "arrow",
+      "#0072B2",
+      2,
+      ""
+    ],
+    "leads_to": [
+      "arrow",
+      "#009E73",
+      2,
+      ""
+    ],
+    "transforms": [
+      "arrow",
+      "#0284C7",
+      2,
+      ""
+    ],
+    "converts": [
+      "arrow",
+      "#0284C7",
+      2,
+      ""
+    ],
+    "phosphorylates": [
+      "arrow",
+      "#6D28D9",
+      2,
+      ""
+    ],
+    "transcribes": [
+      "arrow",
+      "#7C3AED",
+      2,
+      ""
+    ],
+    "translocates": [
+      "arrow",
+      "#009E73",
+      1.9,
+      "7,3"
+    ],
+    "binds": [
+      "dot",
+      "#334155",
+      1.9,
+      ""
+    ],
+    "inhibits": [
+      "tee",
+      "#D55E00",
+      2.2,
+      ""
+    ],
+    "suppresses": [
+      "tee",
+      "#D55E00",
+      2.2,
+      ""
+    ],
+    "feedback_positive": [
+      "arrow",
+      "#009E73",
+      1.8,
+      "6,3"
+    ],
+    "feedback_negative": [
+      "tee",
+      "#D55E00",
+      2,
+      "6,3"
+    ],
+    "energy": [
+      "arrow",
+      "#E69F00",
+      2.1,
+      ""
+    ],
+    "signal": [
+      "open",
+      "#6D28D9",
+      1.8,
+      "5,3"
+    ],
+    "indirect": [
+      "open",
+      "#475569",
+      1.7,
+      "5,4"
+    ],
+    "compares": [
+      "none",
+      "#475569",
+      1.6,
+      "3,3"
+    ],
+    "unconfirmed": [
+      "open",
+      "#64748B",
+      1.6,
+      "3,3"
+    ]
+  },
+  "panels": {
+    "problem": "FFF7ED D55E00 FFEDD5",
+    "method": "F0F9FF 0072B2 E0F2FE",
+    "results": "ECFDF5 009E73 D1FAE5",
+    "conclusion": "F5F3FF 6D28D9 EDE9FE",
+    "mechanism": "F0F9FF 0284C7 E0F2FE",
+    "extracellular": "F0F9FF 0284C7 E0F2FE",
+    "membrane": "FFFBEB B45309 FEF3C7",
+    "cytoplasm": "F1F5F9 475569 E2E8F0",
+    "nucleus": "F5F3FF 7C3AED EDE9FE",
+    "material": "F0FDF4 15803D DCFCE7",
+    "device": "F8FAFC 475569 E2E8F0"
+  }
+}
