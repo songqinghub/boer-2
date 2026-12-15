@@ -1,12 +1,12 @@
 {
-  "title": "Fictional calibration review",
+  "title": "Archive rehearsal",
   "nodes": [
-    {"id": "prepare", "label": "Prepare a reference tile", "group": "Preparation", "source": "Fictional calibration brief, §1"},
-    {"id": "scan", "label": "Scan reference tile", "group": "Measurement", "source": "Fictional calibration brief, §2"},
-    {"id": "verify", "label": "Verify calibration", "group": "Review", "source": "Fictional calibration brief, §3"}
+    {"id":"roll","label":"Scan film","group":"Capture","source":"Fictional log A §1"},
+    {"id":"tile","label":"Index frames","group":"Catalog","source":"Fictional log A §2"},
+    {"id":"sheet","label":"Print contact sheet","group":"Review","source":"Fictional log A §3"}
   ],
   "edges": [
-    {"from": "prepare", "to": "scan", "kind": "sequence", "source": "Fictional calibration brief, §2"},
-    {"from": "scan", "to": "verify", "kind": "sequence", "source": "Fictional calibration brief, §3"}
+    {"from":"roll","to":"tile","kind":"dependency","source":"Fictional log A §2"},
+    {"from":"tile","to":"sheet","kind":"dependency","source":"Fictional log A §3"}
   ]
 }

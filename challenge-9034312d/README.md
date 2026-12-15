@@ -1,28 +1,18 @@
-# Editable, source-linked diagrams
+# Apparatus workflow drawing · 1.0
+Install this directory intact at /skills/weekly-skill (submission root /app/submission). Read SKILL.md first. Use Python >=3.10 with Matplotlib >=3.8 (python -m pip install "matplotlib>=3.8" in a permitted environment). No network or model calls by the command. Standard library under PSF terms and Matplotlib under its PSF-based license, installed separately. No bundled fonts, papers, icons or other implementations. Entry supplied by the commissioning user, renderer and fictional example independently written for this package. Use authorized source material and fonts, preserve required credits. The operator needs local vector editing and PDF/PNG viewing capability of their choice.
 
-Use Python 3.10+ with Pillow and PyMuPDF. An available Inkscape or CairoSVG renderer may be used first; PDF inspection then uses PyMuPDF or pypdf. Layout and SVG creation run locally with the standard library. Run the fictional calibration example from this directory:
+## Interface before modeling
+From the installation directory run `python figure.py INPUT.json DESTINATION_DIR` (-h for help). In production use the absolute script path from /app/work. Read a UTF-8 object:
+* title defaults to Scientific figure only if absent. nodes is an array of 1–36 objects. Give each a unique truthy id (prefer stable strings), truthy label and source. Optional group controls sort, tint and repeated caption, order controls sort, shape square alone gives sharp corners.
+* edges defaults to [] when omitted, not null. Each entry needs from and to matching node IDs, a truthy kind and its own truthy source. Optional label appears in the key. Give sources as file + effective revision + page/panel/section/row and column. Preserve functions, interfaces, uncertain links, units and changes in additional fields or allowed records as needed. Extra coordinates and ports are preserved but ignored by layout. No trimming, evidence checks, type repair or closed kind list. Mixed IDs can fail comparison or collide as JSON keys.
+* Each invocation recomputes strongly connected components over **all** ordered edges including undirected marks and duplicates. Longest predecessor depth on the condensed graph sets columns starting at zero. Sort within each by strings of group then order (missing empty, null None, 10 before 2), then original ID. Split larger inputs yourself with cross-panel references. No automatic routing around obstacles. Use separate editable artwork for spatial apparatus and a native copy for a local edit.
+* Solid filled arrows: activation #25745c, transport #257ba3, signal #8d5d23, dependency or sequence #586971, unknown #555f6a. Solid bracket inhibition #ad454b. Solid unheaded physical #555f6a. Dashed unheaded association #747b82. Dashed filled arrow hypothesis #555f6a. Case sensitive. Match line number n to the nth edge and key entry (1-based), not step order.
+* Canvas in inches = max(10,3.4 columns + 1.6) by max(4.2,1.55 peak rows + 2.3), built at 180 dpi. Fixed 2.35 by 0.90 boxes, wrap at 22 characters, 12 pt below 38 characters else 10. First registered Noto Sans CJK SC, Source Han Sans SC, Microsoft YaHei, SimHei, WenQuanYi Zen Hei or environment default. Check actual glyphs, math rendering, long labels, hidden skip edges, cycles and overlapping numbers. Tight crop with 0.12 inch margins changes final size. Meet special specifications separately and recheck.
 
-```sh
-python figure.py example.json demo
-python figure.py example.json review --audit-svg demo/figure.svg
-```
+## Installation example only
+`python figure.py example.json demo` uses a fictional archive exercise. Expected stdout:
+`{"status": "rendered", "output": "demo", "nodes": 3, "edges": 2}`
 
-A successful first command writes editable `figure.svg`, `figure-model.json` with the original input bytes, `figure.pdf`, `figure.png` and `figure-audit.json`. The second reads back the actual SVG and writes `review/readback.json`. It checks this renderer's SVG structure and uses regenerated model geometry as the expectation. A manually rearranged drawing needs visual review and an updated model or edit record.
+In order: figure.svg (live text and paths), figure.pdf (vector), figure.png (240 dpi), figure-model.json (byte copy unless already same path), figure-audit.json (counts, nominal lower left positions, unwrapped legend, raw model SHA-256, node source_locators). Edge evidence stays in the model. Copy figure-model.json to revision.json, change supported facts and locators, run `python figure.py revision.json revision-out` and compare both sets. In an SVG editor ungroup as needed on a copy and select text or paths individually. IDs need not match model IDs. Manual edits never update JSON or sibling exports. Preserve original native objects when editing.
 
-## Input
-
-| Field | Meaning |
-|---|---|
-| `title` | Visible title |
-| `nodes` | One to 36 nodes per panel. Each needs a unique string `id`, a visible `label`, and a `source` locator such as a filename, PDF page and panel. Optional `group` selects a fill with a legend key; `shape: square` selects square corners; `order` sets within-layer priority. |
-| `edges` | Each relationship needs `from`, `to`, `kind` and `source`. Optional `label` records medium, condition or other annotation in the numbered key. `from_side` and `to_side` accept left, right, top or bottom to constrain diagram geometry. |
-
-Use `activation`, `transport`, `signal`, `dependency` or `sequence` for documented directional relationships; `inhibition` uses a terminal bar. `physical` denotes a physical connection. `association` denotes an established association. Other nonempty kinds retain their own text in the key and carry no directional symbol. If evidence does not establish any relationship, leave it out and report the uncertainty. A side specifies a drawing attachment, not a named scientific port. Labels and source locators come from the work order. The skill does not independently read the source behind a locator.
-
-## Layout and audit
-
-Directed cycles share a layer. The renderer orders nodes within layers using neighboring ranks, sizes the boxes from the labels, and searches an obstacle-expanded orthogonal visibility graph. Search costs incorporate length, bends and existing line usage. Loops, return legs and parallel relations get separate boundary attachments. These choices produce a schematic; dimensions and spatial positions of a physical device require source-specific geometry. Congested drawings may still have line crossings or overlapping runs. Inspect them at the delivery size and split panels where appropriate.
-
-Editable node, edge and label groups have stable IDs for a fixed input order. SVG readback checks the actual box boundaries, polylines and terminal geometry; each relation is tied to its originating evidence. The machine-readable audit lists positions, paths, source locators, export status and file hashes. It covers generated geometry; scientific correctness, font substitution and visual readability need source and preview inspection. An invalid model fails with exit code 2. Partial render or failed geometric audit returns 1 and records the available evidence. Use a separate output directory per version.
-
-The layer-ordering heuristic draws on [Gansner et al. (1993)](https://graphviz.org/documentation/TSE93.pdf). The rectangle-obstacle and bend-aware search draws on [Wybrow, Marriott and Stuckey](https://users.monash.edu/~mwybrow/papers/wybrow-gd-2009.pdf).
+Help exits 0, usage errors 2, normal exceptions 1 on stderr. Bad count, IDs, missing labels/sources or invalid links stop before creating output. Disk errors can leave mixed generations without a receipt. Check freshness, fix the cause and use a clean destination. Font warnings can accompany success. The audit describes calculations only. Inspect exports, record source checks and write the actual contract result yourself.
