@@ -1,0 +1,4 @@
+Synthetic training observations. No uncertainty supplied.
+a_mg = Channel A, upstream sampling site, concentration (mg/L)
+b_mg = Channel B, downstream sampling site, concentration (mg/L)
+Sampling schedule in hours applies to both channels. Empty fields indicate missed readings.

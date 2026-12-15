@@ -1,0 +1,178 @@
+{
+  "scales": [
+    {
+      "axis": "x",
+      "domain": [
+        0,
+        12
+      ],
+      "label": "Elapsed time (h)",
+      "label_svg_id": "xtitle",
+      "range": [
+        92,
+        670
+      ],
+      "scale_id": "x",
+      "source_locators": [
+        {
+          "locator": "lines 2–4",
+          "source_id": "notes"
+        }
+      ],
+      "type": "linear",
+      "unit": "h"
+    },
+    {
+      "axis": "y",
+      "domain": [
+        0,
+        9
+      ],
+      "label": "Concentration (mg/L)",
+      "label_svg_id": "ytitle",
+      "range": [
+        353,
+        134
+      ],
+      "scale_id": "y",
+      "source_locators": [
+        {
+          "locator": "lines 2–4",
+          "source_id": "notes"
+        }
+      ],
+      "type": "linear",
+      "unit": "mg/L"
+    }
+  ],
+  "series": [
+    {
+      "axes": {
+        "x": "x",
+        "y": "y"
+      },
+      "identity": {
+        "field": "a_mg",
+        "label": "Channel A, upstream sampling site",
+        "line": 2,
+        "quote": "a_mg = Channel A, upstream sampling site, concentration (mg/L)",
+        "source_id": "notes",
+        "subject": "Channel A"
+      },
+      "label": "Channel A, upstream sampling site",
+      "mark_type": "line",
+      "row_ids": [
+        "r1",
+        "r2",
+        "r3",
+        "r5",
+        "r6"
+      ],
+      "sampling": {
+        "field": "hour",
+        "observations": [
+          "r1",
+          "r2",
+          "r3",
+          "r4",
+          "r5",
+          "r6"
+        ],
+        "row_ids": [
+          "r1",
+          "r2",
+          "r3",
+          "r4",
+          "r5",
+          "r6",
+          "r7"
+        ],
+        "table_id": "schedule"
+      },
+      "series_id": "A",
+      "source_locators": [
+        {
+          "locator": "line 2",
+          "source_id": "notes"
+        }
+      ],
+      "style": {
+        "color": "#115A84",
+        "line_dash": "solid",
+        "symbol": "circle"
+      },
+      "table_id": "samples",
+      "x_field": "hour",
+      "y_field": "a_mg"
+    },
+    {
+      "axes": {
+        "x": "x",
+        "y": "y"
+      },
+      "identity": {
+        "field": "b_mg",
+        "label": "Channel B, downstream sampling site",
+        "line": 3,
+        "quote": "b_mg = Channel B, downstream sampling site, concentration (mg/L)",
+        "source_id": "notes",
+        "subject": "Channel B"
+      },
+      "label": "Channel B, downstream sampling site",
+      "mark_type": "line",
+      "row_ids": [
+        "r1",
+        "r2",
+        "r3",
+        "r4",
+        "r5",
+        "r6"
+      ],
+      "sampling": {
+        "field": "hour",
+        "observations": [
+          "r1",
+          "r2",
+          "r3",
+          "r4",
+          "r5",
+          "r6"
+        ],
+        "row_ids": [
+          "r1",
+          "r2",
+          "r3",
+          "r4",
+          "r5",
+          "r6",
+          "r7"
+        ],
+        "table_id": "schedule"
+      },
+      "series_id": "B",
+      "source_locators": [
+        {
+          "locator": "line 3",
+          "source_id": "notes"
+        }
+      ],
+      "style": {
+        "color": "#AB4B23",
+        "line_dash": "6 3",
+        "symbol": "square"
+      },
+      "table_id": "samples",
+      "x_field": "hour",
+      "y_field": "b_mg"
+    }
+  ],
+  "style": {
+    "font_size": 14,
+    "height": 430,
+    "legend_wrap": 202,
+    "tick_count": 7,
+    "title": "Concentration along the stream",
+    "width": 720
+  },
+  "uncertainties": []
+}

@@ -1,0 +1,124 @@
+{
+  "case_id": "synthetic-stream",
+  "sources": [
+    {
+      "kind": "csv",
+      "path": "samples.csv",
+      "source_id": "samples"
+    },
+    {
+      "kind": "csv",
+      "path": "schedule.csv",
+      "source_id": "schedule"
+    },
+    {
+      "kind": "txt",
+      "path": "notes.txt",
+      "source_id": "notes"
+    }
+  ],
+  "tables": [
+    {
+      "columns": [
+        {
+          "dtype": "number",
+          "label": "hour",
+          "name": "hour",
+          "source_column": "A",
+          "source_header": "hour",
+          "unit": "h"
+        },
+        {
+          "dtype": "number",
+          "label": "a_mg",
+          "name": "a_mg",
+          "source_column": "B",
+          "source_header": "a_mg",
+          "unit": "mg/L"
+        },
+        {
+          "dtype": "number",
+          "label": "b_mg",
+          "name": "b_mg",
+          "source_column": "C",
+          "source_header": "b_mg",
+          "unit": "mg/L"
+        }
+      ],
+      "locator": "samples.csv after header",
+      "rows": [
+        {
+          "row_id": "r1",
+          "source_row": 1
+        },
+        {
+          "row_id": "r2",
+          "source_row": 2
+        },
+        {
+          "row_id": "r3",
+          "source_row": 3
+        },
+        {
+          "row_id": "r4",
+          "source_row": 4
+        },
+        {
+          "row_id": "r5",
+          "source_row": 5
+        },
+        {
+          "row_id": "r6",
+          "source_row": 6
+        }
+      ],
+      "source_id": "samples",
+      "table_id": "samples"
+    },
+    {
+      "columns": [
+        {
+          "dtype": "number",
+          "label": "hour",
+          "name": "hour",
+          "source_column": "A",
+          "source_header": "hour",
+          "unit": "h"
+        }
+      ],
+      "locator": "schedule.csv after header",
+      "rows": [
+        {
+          "row_id": "r1",
+          "source_row": 1
+        },
+        {
+          "row_id": "r2",
+          "source_row": 2
+        },
+        {
+          "row_id": "r3",
+          "source_row": 3
+        },
+        {
+          "row_id": "r4",
+          "source_row": 4
+        },
+        {
+          "row_id": "r5",
+          "source_row": 5
+        },
+        {
+          "row_id": "r6",
+          "source_row": 6
+        },
+        {
+          "row_id": "r7",
+          "source_row": 7
+        }
+      ],
+      "source_id": "schedule",
+      "table_id": "schedule"
+    }
+  ]
+}

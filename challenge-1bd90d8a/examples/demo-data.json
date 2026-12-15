@@ -1,0 +1,88 @@
+{
+  "case_id": "synthetic-length",
+  "sources": [
+    {
+      "kind": "synthetic",
+      "path": "synthetic://teaching/length",
+      "sha256": "ce9cae8ddf0e0e6dae97e59024447f9f2e2ed104d22706301dfb06aef74cc48d",
+      "source_id": "src"
+    }
+  ],
+  "tables": [
+    {
+      "columns": [
+        {
+          "label": "group",
+          "name": "group",
+          "source_column": "A",
+          "unit": "unitless"
+        },
+        {
+          "label": "length",
+          "name": "length",
+          "source_column": "B",
+          "unit": "mm"
+        },
+        {
+          "label": "se",
+          "name": "se",
+          "source_column": "C",
+          "unit": "mm"
+        }
+      ],
+      "locator": "synthetic teaching rows",
+      "rows": [
+        {
+          "cells": {
+            "group": {
+              "raw": "A",
+              "status": "present",
+              "unit": "unitless",
+              "value": "A"
+            },
+            "length": {
+              "raw": "1.20",
+              "status": "present",
+              "unit": "mm",
+              "value": 1.2
+            },
+            "se": {
+              "raw": "0.00",
+              "status": "present",
+              "unit": "mm",
+              "value": 0.0
+            }
+          },
+          "row_id": "R1",
+          "source_row": 1
+        },
+        {
+          "cells": {
+            "group": {
+              "raw": "B",
+              "status": "present",
+              "unit": "unitless",
+              "value": "B"
+            },
+            "length": {
+              "raw": "3.50",
+              "status": "present",
+              "unit": "mm",
+              "value": 3.5
+            },
+            "se": {
+              "raw": "0.40",
+              "status": "present",
+              "unit": "mm",
+              "value": 0.4
+            }
+          },
+          "row_id": "R2",
+          "source_row": 2
+        }
+      ],
+      "source_id": "src",
+      "table_id": "T"
+    }
+  ]
+}
