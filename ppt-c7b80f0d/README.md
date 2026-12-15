@@ -1,51 +1,19 @@
-# paper-to-academic-ppt
+# 论文演讲助手
 
-用实际论文和指定模板制作可讲、可编辑、逐页能查回论文的学术汇报，交付 `deck.pptx`、`deck.pdf`、`result.json` 与 `slides.md`。适用于 Bohrium 论文转学术 PPT、科研组会、学术会议、开题或毕业答辩。
+调用示例：“请按我给的论文、听众、时长和模板做一套可编辑的组会演示，附逐页出处、讲稿和真实预览，修改后再核对。”
 
-## 1. 方法
+将目录解包后让执行者读取 [SKILL.md](SKILL.md)，提供原始论文、案例要求以及可用的模板或起始稿。执行者负责理解、取舍、编程制作和查看图像。kit.py 只测量和检查，不会生成报告内容。普通使用从入口开始，数据与异常示范按需见 [guide/examples.md](guide/examples.md)。
 
-- 以 Assertion-Evidence 组织报告。每页只放一项主张，用标题直接给出结论，辅以 2–4 个短要点，图文页分栏。
-- 用诸如 `[E001]` 的编号把主张、数字和图表连回物理页、印刷页、章节、图表或公式号及短引文。分别标记论文陈述的 `reported` 和多条证据支持的 `inferred`。
-- 两个检查工具探测环境、测绘模板，三个校验器检查 JSON、Markdown 讲稿和真实 PPTX，包括页数、证据对应关系、标题和潜在溢出。这 5 个脚本支持 Python 3.9+ 及标准库。
-- `references/scoring-rubric.md` 是供 Agent 修改稿件、科研团队互评使用的 100 分自评量表。
+Python 3.9+。基础检查仅用标准库。推荐在具备安装权限的环境准备 python-pptx、PyMuPDF、Pillow，另可用 pdfplumber、pypdf、Poppler，导出用 LibreOffice 与实际字体。在 Windows 优先让 soffice.com 位于可搜索目录。无第三方包时只读 OOXML 可得属性。缺少制稿或渲染能力时见 [降级处理](guide/recovery.md)。不附带字体、原始论文或第三方软件。
 
-## 2. 文件
-
-| 相对位置 | 用途 |
-|---|---|
-| `SKILL.md`、`README.md` | 加载入口、输入仲裁与八步执行流程；使用说明和自测。 |
-| `references/output-schema.md` | result.json 字段、值域与引用关系。 |
-| `references/pptx-layout-rules.md` | 字级、版心、双栏、图片比例及防溢出。 |
-| `references/quality-checklist.md` | 四项成品检验标准。 |
-| `references/scoring-rubric.md` | 分项评分与扣分。 |
-| `references/exception-handling.md` | 处理输入、模板、语义与导出异常。 |
-| `templates/slide-outline.md` | 逐页大纲及三段讲稿格式。 |
-| `scripts/inspect_env.py`、`scripts/inspect_template.py` | 探测软件和外部命令，读取模板的布局、占位符和位置。 |
-| `scripts/validate_result.py`、`scripts/validate_notes.py`、`scripts/validate_pptx.py` | 分别核对结构化证据、讲稿与 JSON 的对应、演示实体与结果的一致性和容量风险。 |
-| `assets/example/example.md` | 输入样式、逐页映射和讲稿的完整示例。 |
-| `assets/example/real-paper-demo.md` | 以 Attention Is All You Need 演示真实论文转换和冲突记录。 |
-| `GITHUB_URL.txt` | 公开分享作品时，根目录中存放本作品公开 GitHub 地址的文件。 |
-
-## 3. 调用示例
-
-> 请用 paper-to-academic-ppt 处理本次案例。先读 /input/case.json 与 /input/task.md，核对论文、模板和起始稿、页数上限、受众及输出合同。运行 inspect_env.py 与 inspect_template.py 确认工具和占位符。提取五段式主线及关键图表，规划一页一主张的页序，通过 [E001] 等编号建立双轨证据映射。生成 /app/output/deck.pptx、/app/output/result.json、/app/output/slides.md，导出 /app/output/deck.pdf，逐页查看渲染。最后用 validate_result.py、validate_notes.py、validate_pptx.py 核验结果。
-
-## 4. 依赖和降级
-
-五个工具可在 Python 3.9+ 的标准库环境下运行。制稿与改稿推荐 `python-pptx`，读 PDF 与高清裁图可用 `pymupdf`、`pdfplumber` 或 `pypdf`，计算图片比例可用 `Pillow`，PDF 导出用 LibreOffice。实测依赖缺失时依 `references/exception-handling.md` 降级，并在 `status`、`uncertainty`、`change_record` 如实登记成品、缺口与检查情况。
-
-## 5. 本地自测
-
-从 Skill 根目录按实际输入路径运行。前两条生成工作报告，后三条用于交付前校验。
+下列示例假设在安装根下运行，输入和成稿均已存在。替换为当次真实路径。无模板跳过布局命令，有独立起始稿另测，无案例文件省去 --case 及其值。
 
 ```bash
-python scripts/inspect_env.py -o /app/work/env_report.json
-python scripts/inspect_template.py /input/template.pptx -o /app/work/template_map.json
-python scripts/validate_result.py /app/output/result.json --case /input/case.json
-python scripts/validate_notes.py --notes /app/output/slides.md --result /app/output/result.json
-python scripts/validate_pptx.py /app/output/deck.pptx --result /app/output/result.json --case /input/case.json
+python kit.py env -o work/env.json
+python kit.py layout input/template.pptx --output work/layout.json
+python kit.py result output/result.json --case input/case.json
+python kit.py notes --notes output/slides.md --result output/result.json
+python kit.py deck output/deck.pptx --result output/result.json --case input/case.json
 ```
 
-## 6. 公开地址
-
-公开分享本作品时，在打包前把可直接访问的本作品 GitHub 地址写入根目录 `GITHUB_URL.txt` 的第一行。
+探测结果可省略输出选项直接读标准输出。检查返回 0 表示无结构错误，仍需查看警告，1 为文件实质问题或内容错误，2 为调用、路径或 JSON 语法错误。基础校验不核实论文事实、分面指向、版面和实际可讲性。按 [复核表](guide/review.md) 逐项回看原始材料与真实渲染。维护时保持命令与入口一致。
