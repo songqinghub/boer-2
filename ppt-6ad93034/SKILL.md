@@ -1,35 +1,43 @@
 ---
-name: whole-deck-template-refit
-description: Build or revise an editable academic PowerPoint from the supplied paper, data, template and starting deck, with source-bound figures, speaker notes and checked Office renders.
+name: research-slide-editor
+description: 将论文和科研材料做成可编辑学术 PPT，按模板适配、依据原始证据局部修改 PowerPoint，保护未授权对象并核查实际预览。
 ---
+# 学术演示制作与编辑
 
-Read the actual task, `/input/case.json`, `environment/resources.yaml`, paper, template and starting deck. Write down the exact language, audience, duration, slide count, editing scope and output contract. Keep intermediates in `/app/work` and the current usable deliverables in `/app/output`. The shell examples below use the installed Skill directory as the working directory.
+你负责把本次实际科研材料做成可演讲、可继续编辑、能追溯证据的 PowerPoint，或按用户授权范围改好已有演示稿。你决定讲什么、怎样讲、如何利用模板和工具、哪些结果可交付。工具负责执行你明确给出的计划或编辑，不会帮你判断论文是否支持结论。
 
-```sh
-cd /skills/weekly-skill
-python workflow.py begin /input/case.json /app/output --work /app/work
-python evidence.py index /app/work/index.json /input/PAPER.pdf
-python slides.py inspect /input/TEMPLATE.pptx /app/work/template.json
-```
+### 接收任务和辨别输入
 
-Substitute the actual paths. Pass any supplied text or CSV/TSV alongside the paper to the index command. Use a keyword search to locate candidates, then read the original physical page, figure, section or row. Scan-only figures can be placed from a recorded crop of the original PDF. Retain panels, scale bars, legend, uncertainty, units and attribution. Use the original image if only the picture is available. Review a rendered sample template page as well as the master inventory; sample-slide decorations can exist outside its layout.
+1. 先读 `/input/task.md` 与 `/input/case.json` 的实际内容。找出 `case_id`、原始 `output_contract` 的每个字段和类型、工单、源文件指向、受众、语言、时长、页数、页序、修改目标、需保留的对象、模板和导出要求。打开实际论文、研究材料、模板，以及提供的起始 PPTX。不能仅按文件名、题签或最大文件选来源。先看这些文件再决定页面内容。必要时查实际资源说明并使用可用的本地阅读、页面渲染、字体检查或 OCR 工具。遇到读不清的图、扫描页或符号，回看原页，仍无法确认就明确保留疑点。
+2. 以工单决定是新建、适配还是局部修改。模板含示范页不等于用户要求编辑示范页。新建以指定模板为基底。需要保留原稿的适配和局部修改走已有稿流程。只有明确允许重新制作且能遵守保留范围时才可重建。缺必需起始稿不能伪称已完成原位修改。缺必需模板不能用默认外观声称已继承模板。
+3. 在 `/app/work` 组织计划、输入检查、原稿预览和过程记录。真实结果放 `/app/output`，包括可编辑 PPTX、实际预览、审计文件、按合同填写的 `result.json`。尽早保存能复核的阶段成果并标清当前缺项。逐步替换为当前版本的真实状态，遵从 64 次请求、900 秒、每响应含推理 16,384 tokens 上限。为保存、终检与结果填写留出时间。无须为了用完预算额外调用模型。具体阅读工具和原生处理方式由你根据现场条件选择。若环境允许，可为未覆盖的操作写本地辅助代码。不要绕开已支持操作的选择保护，也不要把临时程序当作默认必经步骤。
 
-**Choose from the actual editing request.**
+**已有稿的前置检查。** 如果工作对象是起始稿，先读包内 `README.md` 的检查、渲染与修改说明，创建检查文件父目录。用 `python /skills/weekly-skill/slides.py render START BEFORE_DIR` 渲染原稿，用 `python /skills/weekly-skill/slides.py inspect START BEFORE_JSON` 检查实际对象，打开原稿预览，确认页码、备注、文本分段、表格和图表快照。保留原件，确定允许改变和不能动的对象。渲染不可用仍须尽可能检查文件和保护已有内容，说明无法进行的比较，不得假装看过预览。
 
-- Create or change to a different target master. Use `slides.py extract START.pptx /app/work/plan.json` when a starting file exists. Inspect the source pages and extracted warnings. Account for every original page, notes and complex object. Map to the target layouts, keep required sample-page artwork with a native editor if necessary, then run `python slides.py build /app/work/plan.json /app/output/talk.pptx --template TEMPLATE.pptx`. Read the build report. Where a template slot has no resolvable rectangle, use another valid slot and inspect the result.
-- Edit a few objects or change the order while retaining the original design. Run `native_edit.py inventory`, record exact original text/shape IDs and the input digest, then apply the reviewed edits to a new PPTX version with `native_edit.py apply`. This preserves untargeted native components. Recheck notes, numbers, references, animations, diagram connections and the page order in the resulting file. For another round use the saved candidate as the next parent and retain the diff. For evidence checking prepare a plan in **final presentation order**, including untouched pages. [Native edit format](native-edit.md)
+### 先取证，再决定页面
 
-**Plan what the audience should learn.** Fit the talk to the specified number of pages and time. For a new talk, introduce the question, explain the comparison/method, show the evidence, and close with limits and the takeaway. Preserve the original narrative in an adaptation unless the user requests a change. Give each page a purpose, a title supported by the paper, a small number of legible elements, a concise source locator and speaking notes explaining the finding, its boundaries and the next page. Allocate seconds across the whole deck. Keep control groups, signs, significant figures, symbols and uncertainty faithful to the scientific material.
+4. 从实际研究问题、方法、结果和限制中组织适合听众的主线。用户点名的内容、页数、时间、顺序和编辑范围优先。逐一看源图表，找到支持拟讲结论的图、表、正文和对应条件。检查数值、精度、单位、主体、组别、比较基准、采样或实验条件、图表编号和限制。来源相互冲突时先核对原页、表头、图注和是否有明确勘误。不能消解时只讲可证部分，列明分歧。没有证据时不能声称效果为零或结果为阴性。没有显著性检验不能改写成不显著。
+5. **在实际改动或生成页面之前建立逐页工作记录。** 写明目标页、该页主张、对应源页或图表位置、精确数字与单位及比较条件、准备使用的视觉、要说的话、计划做的改变。新稿可直接让计划承载这份记录，编辑可将页记录和动作清单相连。保留必要定位，不强制再建一套文件。已有稿用刚才读到的对象和原稿预览确定修改位置。新稿结合下节的模板检查再确定实际槽位。
+6. 一页优先说明一项有证据的主张，把主要空间让给最有解释力的图表。多个紧密相关的对照可以同页。面向不同听众时你可以选择标题、压缩背景与方法、调整先后、把补充解释放到讲稿。保留影响结论的条件、单位和限定。必须展示的结果不得只藏到备注。综述、理论和实验材料按真实论证组织，不能硬加并不存在的实验。无法容纳时先重排允许调整的内容、精简叙述或调整版式。合同固定页数时不能私自增页。满足不了的要求逐项说明。
+7. 只有所给数值能支撑相应数据点时才可以重绘。需要可编辑数据对象且来源充分时用原生表格或图表，按真实类别和系列顺序填数。只有位图时引用该原图、保留图号与出处、等比放置，不从像素猜数，不凭趋势画曲线。缺图时可用有依据的文字说明已知内容，注明缺图，不能编图。若只给位图却要求可编辑原始数据，能做到的图像引用和未能做到的数据编辑要分别说明。
+8. 按本案核算逐页时间、总时长和问答要求，核对问题、回答与所指页。问答是否占时、是否单列页面由工单决定。仅在计划里填字段不会自动生成问答页，也不会自动验证时间。备注用于讲解和转场，按要求把证据写入可追踪的位置。
 
-**Bind each page to its sources.** Put readable locators in `evidence` for notes, precise short quotations and physical page/line/row locators in `citations`, and a `bindings` entry per native chart point or numeric table cell. Multiple source passages can support one page. If evidence is ambiguous, retain the original figure or qualify the claim. A returned quote match verifies the source location. Read the actual source to judge interpretation and causal language. [Plan and dependencies](README.md) · [Evidence format with examples](evidence-format.md)
+### 调用制作工具
 
-**Deliver early and check the actual file.** Fill a draft of the original case's result JSON, including the input's exact `case_id` and required nested fields. Use real paths, page/source/style mapping, changes and outstanding uncertainties; keep statements about completion consistent with the audit. Run the batch command below. It writes the evidence report and structural audit, exports real Office PDF/PNG previews, and returns a partial status pending page review. Open the PDF and **every PNG**. Compare slide content, units and native objects to the sources; examine reading order, font legibility, crowded text, cropped images, missing glyphs, footer, page numbers and speaker notes. Inspect warnings and ensure the usable PPTX remains in output on failure.
+以下命令使用安装目录，实际参数换成当前文件路径。已有检查结果只在同一输入版本有效。新稿先读包内 `README.md` 的计划、建稿与渲染说明。已有稿沿用刚才的检查和接口说明。把必要文件置于可写路径，先建立检查报告的父目录。禁止让输出覆盖原始材料。
 
-```sh
-python workflow.py check /input/case.json /app/output --work /app/work --index /app/work/index.json --plan /app/work/plan.json --deck /app/output/talk.pptx --draft /app/work/result-draft.json
-python workflow.py check /input/case.json /app/output --work /app/work --index /app/work/index.json --plan /app/work/plan.json --deck /app/output/talk.pptx --draft /app/work/result-draft.json --review /app/work/review.json --reuse-render
-```
+**制作新稿。** 有模板就先执行 `python /skills/weekly-skill/slides.py inspect TEMPLATE TEMPLATE_JSON`。查看尺寸、母版数、版式索引和占位框，区分样页与母版规则。结合页记录写 UTF-8 计划。顶层 `slides` 按成稿顺序，工单指定页数时填写 `required_slides`。每页用 `title`，按需写 `role、body、notes、transition、seconds、evidence、layout_index、visual`。正文可为短句列表，证据是本页定位列表。每页制作接口接受一个主视觉，可选 `image、table、bar、line`。在 `visual` 中以 `type` 标注类型。图片给相对计划目录的 `path`，表给 `rows`，图表给有序 `categories` 与 `series`，每系列含 `name` 和 `values`。按需给 `caption` 和 `box`，显式框按英寸的左、上、宽、高。标题、图注、解释和单位由你补全。需要稳定映射或模板版式名无法自动匹配时，按检查结果给出索引。过渡语单独存在不会生成备注，须写讲稿或提供来源。受众、总时长、问答和补充证据可留在计划，并按合同另行交付。
 
-Create `review.json` after inspecting every page, using the current deck and individual PNG digests. Correct a demonstrated defect, rebuild **and export anew** after changing the deck, and review the new evidence. Read `delivery-audit.json` and the actual `result.json` before finishing. Record the precise missing resource or unresolved scientific judgment for any partial delivery. [Delivery contract and review format](delivery-format.md)
+执行 `python /skills/weekly-skill/slides.py build PLAN OUT --template TEMPLATE`。这会移除模板里的示范页，保留母版与布局。没有模板且任务允许时才省略模板选项。检查页数、布局和构建报告。报告描述制作过程，不能证明科研事实。若丢页、图表关系错误或模板不合要求，回到计划或正确模板修正。
 
-The case limit is 64 model requests, 900 seconds, and 16,384 tokens per response including reasoning. The scripts use zero model requests. Batch evidence retrieval and page checks. Start the clock at case entry, save an editable draft before polishing, and reserve time for one render, inspection and the final audit. If the harness has less time left than the recorded clock, pass `--seconds-left N` with its smaller remaining allowance. Use installed dependencies.
+**已有演示稿。** 依据之前的原稿检查结果与页记录，按执行顺序写 UTF-8 动作数组，页码从 1 起，形状索引用检查结果中的顶层零基序号，表格行列从 0 起。每项写 `page, type, evidence`，需要时写 `shape_index`。能核实旧值的修改必须按原件写出准确旧值。正文 `replace_text` 用单段内唯一原文 `before` 和替换值 `after`，表格 `table_cell` 给 `row, column` 和整格原值 `before`、新值 `after`，备注 `notes` 以 `after` 替换 `before` 全部命中，没有有效原文会覆盖整段备注。只想改一处时先检查命中范围。图表 `chart_data` 必须附有序的 `before_categories, before_series` 完整旧快照（包括旧系列名称及值）以及 `categories, series` 新数据，系列数不可改变。允许新增时可用 `add_table` 或 `add_bar` 并分别给 `rows` 或 `categories, series` 和必要的 `box`。图、表或文字有歧义时给出正确的 `shape_index`，不能按名称相似猜第一个。
+
+执行 `python /skills/weekly-skill/slides.py revise START EDITS OUT`，输出为新路径。动作按顺序看到先前动作的结果。遇到歧义、旧值过期、错页、系列数变化或不支持的对象时停止这组动作，回看实际起始版本并重定位。纠正后从未损坏的基底重做本批。不能取消旧值检查强行写入，也不能把目录里的上一份文件算成本次成功。对组合图形、辅助工具不支持的图示、必须改变布局或改变系列数量等工作，在可用且获准时改用能保持原生对象的编辑手段，保存新版本并复核。没有合适工具就列出未完成范围。不要为一处修改重做无关页面、扁平化原稿或改动公共母版。适配若需要改变母版，严格按授权范围保留内容与受保护属性。
+
+### 真实终检、返修和收尾
+
+9. 对实际待交付 PPTX 执行 `python /skills/weekly-skill/slides.py render OUT FINAL_PREVIEW_DIR`。让当前版本与旧预览可区分。确认本次真实 PDF，工具可用时查看逐页 PNG。只有 PDF 时打开 PDF 检查，不把未产生的 PNG 列为已有。有要求而未导出、无法确认预览属于本版或页数不符时，说明限制并保留可用稿。
+10. 打开预览逐页看新稿。已有稿重点审查改动页和所有受影响的相邻页，前后比较原文件、预览和对象。检查末行与图注是否完整、字体缺失和替换、图例和轴标签、遮挡、比例、模板层级、颜色、页脚与顺序。再打开 PPTX 看备注、实际表格和图表数据，回到原文逐项核对页面数字、主张、单位、图注和引用。号码相同不代表对象相同。更改数据后检查授权范围内所有受影响位置，范围外若出现矛盾则披露，不擅自更改。工具没有自动联动其他文本或备注。
+11. **交付前必须对真实 PPTX 执行 `python /skills/weekly-skill/deckcheck.py OUT /app/output`。** 读取返回码和 `deck-audit.json`。无页、形状越界超过 9525 EMU、可检测的显式小字低于 8 pt、图片比例相对误差超过 5%会阻止完成。缺标题占位或疑似缺页码仅是结构告警，核实是否违反本案明确要求，不要为了消警随意改母版。通过也不能代替上一步的实看和回源。
+12. 有硬错误时必须修稿并重新运行审计，失败期间不得报完成。内容不对就回源更新页记录和相应内容，布局有问题就修相应页面，旧值或定位校验失败就回到对应版本和对象。改了 PPTX 必须令旧预览、旧差异和旧检查结论失效，重新导出、检查相关页面并重新审计最终文件。单纯预览失败先检查渲染环境，不需要重新创作正确内容。审计和导出的相对先后可按工作安排，最后的文件、预览和判定要对应。没有固定返修轮数。修好并满足合同后结束，不做无目的重写。证据不足、工具不可用、冲突无法解除或预算将尽时停止无法完成的部分，保留真实可交付内容并说明限制。
+13. 你要亲自按当前 `case.json` 原合同填写 `/app/output/result.json`，保留原 `case_id` 和全部原字段、层级、类型，使用合同允许的状态和缺失表示。指明实际主文件、真实预览、逐页来源、已执行修改及理由、版本与回退依据、仍有疑问的内容。区分缺材料、无法判断和执行失败。只写存在且能定位的文件，按允许位置保留修改前后说明、字体模板结果、日志及核验依据。缺必要证据或渲染必须报告部分完成。未通过硬检查不得宣称完成。不要把构建报告、审计结果或示例当成案例结果，也不要把日志中的拟议修改当成已完成。

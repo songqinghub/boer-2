@@ -1,663 +1,391 @@
-"""Template-first PowerPoint refitting. All examples and content come from the caller.
-
-inspect TEMPLATE.pptx REPORT.json; extract START.pptx PLAN.json
-build PLAN.json OUT.pptx --template TEMPLATE.pptx; render OUT.pptx PREVIEW_DIR
-"""
-
+"""Execute explicit presentation instructions. No content inference."""
+import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
-from zipfile import ZipFile
-from lxml import etree
-from pptx import Presentation
-from pptx.enum.chart import XL_CHART_TYPE
-from copy import deepcopy
-import math
-from unicodedata import east_asian_width
-from pptx.chart.data import CategoryChartData
-from pptx.util import Inches, Pt
-import argparse
 import shutil
 import subprocess
-import sys
+from copy import deepcopy
 
+from PIL import Image
+from pptx import Presentation
+from pptx.chart.data import CategoryChartData
+from pptx.enum.chart import XL_CHART_TYPE
+from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.util import Inches, Pt
 
-EMU = 914400
-
-
-TITLE_TYPES = {1, 3, 5}
-
-
-CONTENT_TYPES = {2, 4, 6, 7, 8, 9, 11, 12, 17, 18}
-
-
-FOOTER_TYPES = {13, 15, 16}
-
-
-NS = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+U = 914400
 
 
 def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def save_json(path, data):
-    dest = Path(path)
-    dest.parent.mkdir(exist_ok=True, parents=True)
-    dest.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-
-def layouts(deck):
-    result = []
-    for master in deck.slide_masters:
-        result.extend(master.slide_layouts)
-    return result
-
-
-def box(shape):
-    try:
-        coords = (shape.left, shape.top, shape.width, shape.height)
-    except (AttributeError, KeyError, ValueError):
-        return None
-    if any(value is None for value in coords):
-        return None
-    return [round(value / EMU, 5) for value in coords]
-
-
-def usable(shape):
-    bounds = box(shape)
-    return bounds is not None and min(bounds[2:]) > 0
-
-
-def ph_type(shape):
-    if shape.is_placeholder:
-        return int(shape.placeholder_format.type)
-    return None
-
-
-def is_content(shape):
-    return ph_type(shape) in CONTENT_TYPES
-
-
-def xml_hash(element):
-    return hashlib.sha256(etree.tostring(element)).hexdigest()
-
-
-def theme_info(path):
-    themes = []
-    with ZipFile(path) as package:
-        for part in sorted(package.namelist()):
-            if not (part.startswith("ppt/theme/") and part.endswith(".xml")):
-                continue
-            raw = package.read(part)
-            node = etree.fromstring(raw)
-            fonts = {}
-            for family in ("majorFont", "minorFont"):
-                fonts[family] = [dict(font.attrib) for font in node.findall(".//a:" + family + "/*", NS)]
-            palette = {etree.QName(color).localname: dict(color[0].attrib)
-                       for color in node.findall(".//a:clrScheme/*", NS) if len(color)}
-            themes.append(dict(part=part, fonts=fonts, colors=palette, sha256=hashlib.sha256(raw).hexdigest()))
-    return themes
-
-
-def inherited_shapes(shape, slide):
-    lineage = [shape]
-    if shape.is_placeholder:
-        layout = slide.slide_layout
-        slot = shape.placeholder_format.idx
-        for layout_shape in layout.placeholders:
-            if layout_shape.placeholder_format.idx == slot:
-                lineage.append(layout_shape)
-                break
-        kind = ph_type(shape)
-        compatible = TITLE_TYPES if kind in TITLE_TYPES else {kind}
-        for master_shape in layout.slide_master.placeholders:
-            if ph_type(master_shape) in compatible:
-                lineage.append(master_shape)
-                break
-    return lineage
-
-
-def text_size(shape, slide, role):
-    selectors = (".//a:p/a:r/a:rPr/@sz | .//a:p/a:pPr/a:defRPr/@sz", ".//a:lvl1pPr/a:defRPr/@sz")
-    for owner in inherited_shapes(shape, slide):
-        for query in selectors:
-            matches = owner._element.xpath(query)
-            if matches:
-                return int(matches[0]) / 100
-    heading = role == "title"
-    family = "titleStyle" if heading else "bodyStyle"
-    xml = slide.slide_layout.slide_master._element
-    inherited = xml.xpath(".//p:" + family + "/a:lvl1pPr/a:defRPr/@sz")
-    if inherited:
-        return int(inherited[0]) / 100
-    return 28 if heading else 20
-
-
-def _describe_layout(index, layout):
-    slots = []
-    for shape in layout.placeholders:
-        p = shape.placeholder_format
-        slots.append(dict(idx=p.idx, name=shape.name, type=str(p.type), box=box(shape),
-                          text_style_xml=etree.tostring(shape._element).decode()))
-    return dict(index=index, name=layout.name, part=str(layout.part.partname),
-                master=str(layout.slide_master.part.partname), sha256=xml_hash(layout._element), placeholders=slots)
-
-
-def inspect(path, out):
-    deck = Presentation(path)
-    report = dict(source_sha256=digest(path), slide_size_inches=[deck.slide_width / EMU, deck.slide_height / EMU],
-                  themes=theme_info(path), masters=[], layouts=[], slides=[])
-    for master in deck.slide_masters:
-        report["masters"].append(dict(part=str(master.part.partname), sha256=xml_hash(master._element)))
-    report["layouts"] = [_describe_layout(i, layout) for i, layout in enumerate(layouts(deck))]
-    report["unresolved_geometry"] = [
-        dict(layout_index=layout["index"], idx=p["idx"], name=p["name"])
-        for layout in report["layouts"] for p in layout["placeholders"] if p["box"] is None
-    ]
-    for i, slide in enumerate(deck.slides, start=1):
-        shapes = [dict(index=n, name=shape.name, box=box(shape), text=shape.text if shape.has_text_frame else "",
-                       type=str(shape.shape_type)) for n, shape in enumerate(slide.shapes)]
-        artwork = [shape.name for shape in slide.shapes if not shape.is_placeholder]
-        report["slides"].append(dict(page=i, layout=slide.slide_layout.name, local_artwork=artwork, shapes=shapes))
-    save_json(out, report)
-    print(json.dumps(dict(status="inspected", layouts=len(report["layouts"]), slides=len(deck.slides))))
-
-
-class _SourcePage:
-    def __init__(self, slide, page_number, assets, plan_dir):
-        self.assets = assets
-        self.plan_dir = plan_dir
-        self.number = page_number
-        self.title = slide.shapes.title
-        self.page = dict(source_page=page_number, role="cover" if page_number == 1 else "body",
-                         title=self.title.text if self.title is not None else "", body=[], visuals=[],
-                         evidence=[], uncertainty=[])
-        if slide.has_notes_slide:
-            self.page["notes"] = slide.notes_slide.notes_text_frame.text
-        self.collect(slide.shapes)
-
-    def warn(self, message):
-        self.page["uncertainty"].append(message)
-
-    def table(self, shape):
-        rows = shape.table.rows
-        self.page["visuals"].append(dict(type="table", rows=[[cell.text for cell in row.cells] for row in rows],
-                                         source_object=shape.name))
-        if any(cell.is_merge_origin or cell.is_spanned for row in rows for cell in row.cells):
-            self.warn(f"Merged cells in {shape.name}: preserve their structure with a native editor.")
-
-    def chart(self, shape):
-        chart = shape.chart
-        if chart._chartSpace.xpath(".//c:errBars"):
-            self.warn(f"Error bars in {shape.name}: preserve the original native chart and its uncertainty.")
-            return
-        kinds = {XL_CHART_TYPE.COLUMN_CLUSTERED: "bar", XL_CHART_TYPE.LINE: "line",
-                 XL_CHART_TYPE.LINE_MARKERS: "line"}
-        if chart.chart_type not in kinds:
-            self.warn(f"Unsupported native chart {shape.name}: retain and refit with a native editor.")
-            return
-        self.page["visuals"].append(dict(type=kinds[chart.chart_type],
-                                         categories=[item.label for item in chart.plots[0].categories],
-                                         series=[dict(name=s.name, values=list(s.values)) for s in chart.series],
-                                         source_object=shape.name))
-
-    def picture(self, shape):
-        bitmap = shape.image
-        asset = self.assets / f"p{self.number}-shape{shape.shape_id}.{bitmap.ext}"
-        asset.write_bytes(bitmap.blob)
-        crop = [getattr(shape, "crop_" + side) for side in ("left", "top", "right", "bottom")]
-        self.page["visuals"].append(dict(type="image", path=os.path.relpath(asset, self.plan_dir),
-                                         source_object=shape.name, source_crop=crop))
-        if any(crop):
-            self.warn(f"Cropped image {shape.name}: review intended source panel bounds before placing the full image.")
-
-    def collect(self, shapes):
-        for obj in shapes:
-            if obj == self.title or ph_type(obj) in FOOTER_TYPES:
-                continue
-            if obj.shape_type == 6:
-                self.warn(f"Grouped geometry {obj.name}: preserve with a native editor if scientifically meaningful.")
-                self.collect(obj.shapes)
-            elif obj.has_table:
-                self.table(obj)
-            elif obj.has_chart:
-                self.chart(obj)
-            elif obj.shape_type == 13:
-                self.picture(obj)
-            elif obj.has_text_frame:
-                self.page["body"].extend(p.text for p in obj.text_frame.paragraphs if p.text)
-                if not obj.is_placeholder:
-                    self.warn(f"Text geometry {obj.name}: confirm its reading order and meaning.")
-            else:
-                self.warn(f"Native object {obj.name}: inspect and preserve if meaningful.")
-
-
-def extract(path, out):
-    deck = Presentation(path)
-    dest = Path(out)
-    directory = dest.parent / (dest.stem + "-assets")
-    directory.mkdir(parents=True, exist_ok=True)
-    plan = dict(source_deck=os.path.relpath(Path(path).resolve(), dest.parent.resolve()),
-                source_sha256=digest(path), required_slides=len(deck.slides), slides=[])
-    for number, slide in enumerate(deck.slides, 1):
-        plan["slides"].append(_SourcePage(slide, number, directory, dest.parent).page)
-    save_json(dest, plan)
-    print(json.dumps(dict(status="extracted_for_review", slides=len(deck.slides), plan=str(dest))))
-
-
-def _visual_list(page):
-    legacy = [page["visual"]] if page.get("visual") else []
-    return page.get("visuals", legacy)
-
-
-def _score_layout(layout, required, on_cover):
-    slots = [slot for slot in layout.placeholders if usable(slot)]
-    capacity = sum(map(is_content, slots))
-    kinds = {ph_type(slot) for slot in slots}
-    title_bonus = 5 if kinds.intersection(TITLE_TYPES) else 0
-    subtitle_bonus = (30 if on_cover else -30) if 4 in kinds else 0
-    shortage = required - capacity
-    feasibility = -12 * shortage if shortage > 0 else 12
-    return title_bonus + subtitle_bonus + feasibility - abs(capacity - max(required, 1))
-
-
-def choose_layout(deck, page):
-    choices = layouts(deck)
-    if "layout_index" in page:
-        selection = int(page["layout_index"])
-        if not 0 <= selection < len(choices):
-            raise ValueError("layout_index is out of range")
-    else:
-        n_items = bool(page.get("body")) + len(_visual_list(page))
-        cover = page.get("role") in ("cover", "title")
-        selection = max(range(len(choices)), key=lambda i: _score_layout(choices[i], n_items, cover))
-    return selection, choices[selection]
-
-
-def fits(text, shape, size):
-    frame = shape.text_frame
-    width_pt = (shape.width - frame.margin_left - frame.margin_right) / 12700
-    height_pt = (shape.height - frame.margin_top - frame.margin_bottom) / 12700
-    total = 0
-    for line in str(text).split("\n"):
-        units = sum(1 if east_asian_width(letter) in {"W", "F"} else 0.53 for letter in line)
-        total += max(1, math.ceil(units * size / max(width_pt, 1)))
-    return total * size * 1.25 <= height_pt
-
-
-def _format_prototypes(shape, slide):
-    paragraph_style = run_style = None
-    for ancestor in inherited_shapes(shape, slide):
-        if ancestor.has_text_frame:
-            paragraph = ancestor.text_frame.paragraphs[0]
-            if paragraph_style is None:
-                paragraph_style = deepcopy(paragraph._p.pPr)
-            if run_style is None and paragraph.runs:
-                run_style = deepcopy(paragraph.runs[0]._r.rPr)
-    return paragraph_style, run_style
-
-
-def fill_text(shape, text, slide, role, warnings, size=None):
-    paragraph_style, run_style = _format_prototypes(shape, slide)
-    initial_size = size or text_size(shape, slide, role)
-    lower_bound = min(initial_size, 18 if role == "title" else 16)
-    current = initial_size
-    while not fits(text, shape, current):
-        if current <= lower_bound:
-            warnings.append(f"{shape.name}: text may overflow; shorten wording or choose a larger slot, then render.")
-            break
-        current -= 1
-
-    frame = shape.text_frame
-    frame.clear()
-    frame.word_wrap = True
-    for index, value in enumerate(str(text).split("\n")):
-        paragraph = frame.add_paragraph() if index else frame.paragraphs[0]
-        if paragraph_style is not None:
-            previous = paragraph._p.pPr
-            if previous is not None:
-                paragraph._p.remove(previous)
-            paragraph._p.insert(0, deepcopy(paragraph_style))
-        run = paragraph.add_run()
-        run.text = value
-        if run_style is not None:
-            run._r.insert(0, deepcopy(run_style))
-        if current != initial_size or size is not None:
-            run.font.size = Pt(current)
-    return dict(template_size_pt=initial_size, used_size_pt=current, box=box(shape))
-
-
-def _inches(values):
-    return tuple(map(Inches, values))
-
-
-def add_text(slide, bounds, text, role, warnings, donor=None, size=None):
-    textbox = slide.shapes.add_textbox(*_inches(bounds))
-    if donor is not None and donor.has_text_frame:
-        textbox._element.replace(textbox.text_frame._txBody, deepcopy(donor.text_frame._txBody))
-    fill_text(textbox, text, slide, role, warnings, size)
-    return textbox
-
-
-def content_slots(slide, page, W, H, warnings):
-    ordered = sorted((s for s in slide.placeholders if is_content(s) and usable(s)),
-                     key=lambda item: (item.left, item.top))
-    required = bool(page.get("body")) + len(page.get("visuals", []))
-    if required <= len(ordered):
-        if page.get("role") in ("cover", "title"):
-            ordered.sort(key=lambda item: ph_type(item) != 4)
-        return [(box(item), item) for item in ordered[:required]]
-
-    donor = ordered[0] if ordered else None
-    if ordered:
-        x, y, width, height = box(max(ordered, key=lambda item: item.height * item.width))
-    else:
-        bottom_edges = (item.top + item.height for item in slide.placeholders
-                        if ph_type(item) in TITLE_TYPES and usable(item))
-        y = max(bottom_edges, default=int(H * .15 * EMU)) / EMU + H * .03
-        x, width, height = W * .06, W * .88, H * .90 - y
-        warnings.append("Layout has no content slot; derived a fallback inside the title/footer margins.")
-    if width <= 0 or height <= 0:
-        raise ValueError("Template has no usable content area")
-
-    ncols = min(2, required)
-    nrows = math.ceil(required / ncols)
-    gutter = min(W, H) * .025
-    cell_w = (width - gutter * (ncols - 1)) / ncols
-    cell_h = (height - gutter * (nrows - 1)) / nrows
-    result = []
-    for position in range(required):
-        row, col = divmod(position, ncols)
-        bounds = [x + col * (cell_w + gutter), y + row * (cell_h + gutter), cell_w, cell_h]
-        result.append((bounds, donor))
-    return result
-
-
-def _picture(shapes, filename, rect):
-    from PIL import Image
-
-    with Image.open(filename) as raster:
-        aspect = raster.width / raster.height
-    x, y, width, height = rect
-    draw_w, draw_h = min(width, height * aspect), min(height, width / aspect)
-    fitted = (x + (width - draw_w) / 2, y + (height - draw_h) / 2, draw_w, draw_h)
-    return shapes.add_picture(str(filename), *_inches(fitted))
-
-
-def _table(slide, rows, coords, height, donor, warnings):
-    if not rows or len(set(map(len, rows))) != 1:
-        raise ValueError("Table rows must be nonempty and rectangular")
-    nrows = len(rows)
-    item = slide.shapes.add_table(nrows, len(rows[0]), *coords)
-    font_pt = 18 if donor is None else min(20, text_size(donor, slide, "body"))
-    if height * 72 / nrows < font_pt * 1.6:
-        warnings.append("Table rows are too short for the template typography; enlarge the slot or simplify the table.")
-    for row_index, row in enumerate(rows):
-        for col_index, label in enumerate(row):
-            cell = item.table.cell(row_index, col_index)
-            cell.text = str(label)
-            for p in cell.text_frame.paragraphs:
-                for run in p.runs:
-                    run.font.size = Pt(font_pt)
-    if nrows * .28 > height:
-        warnings.append("Table is dense for its template slot; split or shorten it and inspect the render.")
-    return item
-
-
-def _chart(slide, spec, coords):
-    workbook = CategoryChartData()
-    labels = spec["categories"]
-    workbook.categories = labels
-    traces = spec["series"]
-    for trace in traces:
-        values = trace["values"]
-        if len(values) != len(labels):
-            raise ValueError("Chart categories and values differ in length")
-        workbook.add_series(trace["name"], values)
-    chart_type = {"bar": XL_CHART_TYPE.COLUMN_CLUSTERED, "line": XL_CHART_TYPE.LINE_MARKERS}
-    chart_frame = slide.shapes.add_chart(chart_type[spec["type"]], *coords, workbook)
-    chart_frame.chart.has_legend = len(traces) > 1
-    return chart_frame
-
-
-def add_visual(slide, visual, base, bounds, donor, warnings):
-    label = str(visual.get("caption", ""))
-    x, y, width, height = list(visual.get("box", bounds))
-    label_space = min(.45, height * .16) if label else 0
-    draw_h = height - label_space
-    if min(width, draw_h) <= 0:
-        raise ValueError("Visual slot must have positive width and height")
-    rect = (x, y, width, draw_h)
-    coords = _inches(rect)
-    kind = visual["type"]
-    if kind == "table":
-        item = _table(slide, visual["rows"], coords, draw_h, donor, warnings)
-    elif kind in ("bar", "line"):
-        item = _chart(slide, visual, coords)
-    elif kind == "image":
-        item = _picture(slide.shapes, (base / visual["path"]).resolve(), rect)
-    else:
-        raise ValueError("Unsupported visual type; preserve the original with a native editor: " + kind)
-    if label:
-        caption_rect = (x, y + draw_h + .02, width, max(.15, label_space - .02))
-        add_text(slide, caption_rect, label, "body", warnings, donor, 11)
-    return item
-
-
-def add_footers(slide, page, number, warnings=None):
-    installed = set(map(ph_type, slide.placeholders))
-    layout = slide.slide_layout
-    for owner in (layout, layout.slide_master):
-        for sample in owner.placeholders:
-            kind = ph_type(sample)
-            if kind in installed or kind not in FOOTER_TYPES or not sample.has_text_frame or not sample.text.strip():
-                continue
-            if not usable(sample):
-                if warnings is not None:
-                    warnings.append(f"{sample.name}: footer geometry unavailable on {owner.part.partname}; check template.")
-                continue
-            element = deepcopy(sample._element)
-            for properties in element.xpath(".//p:cNvPr"):
-                properties.set("id", str(slide.shapes._next_shape_id))
-            slide.shapes._spTree.insert_element_before(element, "p:extLst")
-            if kind == 13:
-                for node in element.xpath(".//a:t"):
-                    node.text = str(number)
-            if kind == 15 and page.get("footer") is not None:
-                for i, node in enumerate(element.xpath(".//a:t")):
-                    node.text = "" if i else str(page["footer"])
-            installed.add(kind)
-
-
-def _check_source(plan, folder, report):
-    if not plan.get("source_deck"):
-        return
-    filename = (folder / plan["source_deck"]).resolve()
-    checksum = digest(filename)
-    if plan.get("source_sha256") and checksum != plan["source_sha256"]:
-        raise ValueError("Source deck changed since extraction")
-    count = len(Presentation(filename).slides)
-    pages = plan["slides"]
-    if not all("source_page" in entry for entry in pages):
-        raise ValueError("Every adapted page needs source_page")
-    mapping = [entry["source_page"] for entry in pages]
-    if any(not isinstance(i, int) or i < 1 or i > count for i in mapping):
-        raise ValueError("source_page is outside the original deck")
-    report.update(source_sha256=checksum, source_pages=count,
-                  unmapped_source_pages=sorted(set(range(1, count + 1)).difference(mapping)))
-
-
-def _body(slide, body, slot, warnings):
-    bounds, donor = slot
-    value = "\n".join(map(str, body)) if isinstance(body, list) else str(body)
-    if donor is not None and box(donor) == bounds:
-        return donor, fill_text(donor, value, slide, "body", warnings)
-    item = add_text(slide, bounds, value, "body", warnings, donor)
-    return item, dict(box=bounds, template_size_pt=text_size(item, slide, "body"))
-
-
-def _speaker_notes(slide, page, evidence):
-    blocks = [str(page.get("notes", ""))]
-    if evidence:
-        blocks.append("Sources: " + "; ".join(map(str, evidence)))
-    if page.get("transition"):
-        blocks.append("Transition: " + str(page["transition"]))
-    slide.notes_slide.notes_text_frame.text = "\n".join(filter(None, blocks))
-
-
-def _make_page(deck, page, number, folder, dimensions):
-    width, height = dimensions
-    page = dict(page)
-    page["visuals"] = _visual_list(page)
-    index, layout = choose_layout(deck, page)
-    slide = deck.slides.add_slide(layout)
-    issues = list(page.get("uncertainty", []))
-
-    title = next((ph for ph in slide.placeholders if ph_type(ph) in TITLE_TYPES and usable(ph)), None)
-    if title is None:
-        title = slide.shapes.add_textbox(*_inches((width * .06, height * .04, width * .88, height * .12)))
-    heading_style = fill_text(title, page["title"], slide, "title", issues)
-    slots = iter(content_slots(slide, page, width, height, issues))
-    kept = []
-    body_style = None
-    if page.get("body"):
-        item, body_style = _body(slide, page["body"], next(slots), issues)
-        kept.append(item)
-    for visual in page["visuals"]:
-        bounds, prototype = next(slots)
-        kept.append(add_visual(slide, visual, folder, bounds, prototype, issues))
-    for shape in list(slide.placeholders):
-        if is_content(shape) and shape not in kept:
-            shape._element.getparent().remove(shape._element)
-    add_footers(slide, page, number, issues)
-    evidence = page.get("evidence", [])
-    _speaker_notes(slide, page, evidence)
-    for item in slide.shapes:
-        if box(item) is None:
-            issues.append(f"{item.name}: geometry unresolved; inspect its rendered position")
-        elif (item.left < 0 or item.top < 0 or item.left + item.width > deck.slide_width + 1000
-                or item.top + item.height > deck.slide_height + 1000):
-            issues.append(f"{item.name}: outside page bounds")
-    master = layout.slide_master
-    visuals_record = [{key: val for key, val in spec.items() if key != "series"} for spec in page["visuals"]]
-    return dict(page=number, source_page=page.get("source_page"), role=page.get("role"),
-                title=page["title"], layout_index=index, layout=layout.name,
-                layout_part=str(layout.part.partname), layout_sha256=xml_hash(layout._element),
-                master_part=str(master.part.partname), master_sha256=xml_hash(master._element),
-                title_style=heading_style, body_style=body_style, evidence=evidence,
-                visuals=visuals_record, seconds=page.get("seconds"), warnings=issues)
-
-
-def build(plan_file, target, template):
-    plan_path = Path(plan_file)
-    plan = json.loads(plan_path.read_text(encoding="utf-8"))
-    entries = plan["slides"]
-    required = plan.get("required_slides")
-    if not entries or (required is not None and required != len(entries)):
-        raise ValueError("Slide count differs from required_slides or is empty")
-    presentation = Presentation(template)
-    dimensions = [presentation.slide_width / EMU, presentation.slide_height / EMU]
-    slide_ids = presentation.slides._sldIdLst
-    example_ids = list(slide_ids)
-    report = dict(plan_sha256=digest(plan_path), template_sha256=digest(template),
-                  source_sha256=plan.get("source_sha256"), slide_size_inches=dimensions,
-                  themes=theme_info(template), pages=[], status="built_pending_render_review")
-    _check_source(plan, plan_path.parent, report)
-    for number, spec in enumerate(entries, 1):
-        report["pages"].append(_make_page(presentation, spec, number, plan_path.parent, dimensions))
-    for old in example_ids:
-        presentation.part.drop_rel(old.rId)
-        slide_ids.remove(old)
-    out = Path(target)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    presentation.save(out)
-    total = sum(len(page["warnings"]) for page in report["pages"])
-    report.update(deck_sha256=digest(out), warning_count=total)
-    save_json(f"{out}.report.json", report)
-    print(json.dumps(dict(status=report["status"], slides=len(entries), warnings=total, output=str(out))))
-
-
-def _convert(source, pdf, timeout=120):
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def write(path, obj):
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def bounds(shape, places):
+    return [round((getattr(shape, k) or 0) / U, places)
+            for k in ("left", "top", "width", "height")]
+
+
+def chart_info(chart, result):
+    result["categories"] = [c.label for c in chart.plots[0].categories]
+    result["series"] = []
+    for item in chart.series:
+        result["series"].append(dict(name=item.name, values=list(item.values)))
+
+
+def objects(shapes):
+    for i, s in enumerate(shapes):
+        obj = dict(index=i, name=s.name, type=str(s.shape_type), box=bounds(s, 3))
+        if s.has_text_frame:
+            obj.update(text=s.text, runs=[
+                dict(text=r.text, font=r.font.name,
+                     size=None if r.font.size is None else r.font.size.pt, bold=r.font.bold)
+                for p in s.text_frame.paragraphs for r in p.runs])
+        if s.has_table:
+            obj["rows"] = [[c.text for c in row.cells] for row in s.table.rows]
+        if s.has_chart:
+            obj["chart_type"] = str(s.chart.chart_type)
+            try:
+                chart_info(s.chart, obj)
+            except (AttributeError, IndexError, TypeError) as exc:
+                obj["chart_data"] = f"unreadable: {exc}"
+        if s.shape_type == MSO_SHAPE_TYPE.GROUP:
+            obj["children"] = list(objects(s.shapes))
+        yield obj
+
+
+def inspect(source, report):
+    doc = Presentation(source)
+    layouts = [dict(index=i, name=l.name, placeholders=[
+        dict(idx=p.placeholder_format.idx, name=p.name,
+             type=str(p.placeholder_format.type), box=bounds(p, 2))
+        for p in l.placeholders]) for i, l in enumerate(doc.slide_layouts)]
+    pages = []
+    for n, s in enumerate(doc.slides, 1):
+        tf = s.notes_slide.notes_text_frame if s.has_notes_slide else None
+        pages.append(dict(page=n, layout=s.slide_layout.name, notes=tf.text if tf else "",
+                          shapes=list(objects(s.shapes))))
+    write(report, dict(source_sha256=digest(source),
+                       slide_size_inches=[doc.slide_width/U, doc.slide_height/U],
+                       masters=len(doc.slide_masters), layouts=layouts, slides=pages))
+    return dict(layouts=len(layouts), slides=len(pages))
+
+
+def render(source, dest):
+    source, dest = source.resolve(), dest.resolve()
+    dest.mkdir(parents=True, exist_ok=True)
+    pdf = dest / (source.stem + ".pdf")
     office = shutil.which("soffice") or shutil.which("libreoffice")
     if office:
-        profile = (pdf.parent / ".lo-profile").as_uri()
-        args = [office, "-env:UserInstallation=" + profile, "--headless", "--convert-to",
-                "pdf", "--outdir", str(pdf.parent), str(source)]
-        return "LibreOffice", subprocess.run(args, timeout=timeout, capture_output=True, text=True)
-    if sys.platform != "win32":
-        raise RuntimeError("No Office PDF renderer available; preserve PPTX and report partial output.")
-    # TimeoutExpired includes argv in the persisted error. Preserve the command's
-    # one-line representation, including the PowerShell source positions.
-    open_args = ",".join(("$env:SLIDE_SOURCE", "$true", "$false", "$false"))
-    actions = ["$app=New-Object -ComObject PowerPoint.Application",
-               f"$deck=$app.Presentations.Open({open_args})", "$deck.SaveAs($env:SLIDE_PDF,32)"]
-    cleanup = ["if ($deck) {$deck.Close()}", "if ($app) {$app.Quit()}"]
-    automation = "; ".join(("$app=$null", "$deck=$null",
-                            "try {" + "; ".join(actions) + "} finally {" + "; ".join(cleanup) + "}"))
-    env = {**os.environ, "SLIDE_SOURCE": str(source), "SLIDE_PDF": str(pdf)}
-    command = ["powershell", "-NoProfile", "-Command", automation]
-    return "PowerPoint", subprocess.run(command, env=env, timeout=timeout, capture_output=True, text=True)
-
-
-def render(presentation, destination, timeout=120):
-    directory = Path(destination).resolve()
-    directory.mkdir(exist_ok=True, parents=True)
-    source = Path(presentation).resolve()
-    pdf = directory / (source.stem + ".pdf")
-    record = dict(presentation_sha256=digest(source), status="failed", pdf=None, pngs=[], artifact_sha256={})
-    result_path = directory / "render-report.json"
+        profile = (dest / ".lo-profile").as_uri()
+        subprocess.run([office, "-env:UserInstallation=" + profile, "--headless",
+                        "--convert-to", "pdf", "--outdir", str(dest), str(source)],
+                       check=True, timeout=180)
+    elif os.name == "nt":
+        script = """
+$ErrorActionPreference = 'Stop'
+$app = New-Object -ComObject PowerPoint.Application
+$doc = $null
+try {
+    $doc = $app.Presentations.Open($env:SLIDE_SOURCE, $true, $false, $false)
+    $doc.SaveAs($env:SLIDE_PDF, 32)
+} finally {
+    if ($doc) { $doc.Close() }
+    if ($app.Presentations.Count -eq 0) { $app.Quit() }
+}
+"""
+        subprocess.run(["powershell", "-NoProfile", "-Command", script],
+                       env=dict(os.environ, SLIDE_SOURCE=str(source), SLIDE_PDF=str(pdf)),
+                       check=True, timeout=180)
+    else:
+        raise RuntimeError("No local PDF renderer")
+    if not pdf.is_file():
+        raise FileNotFoundError(pdf)
     try:
-        if pdf.exists():
-            pdf.unlink()
-        for image in directory.glob("slide-[0-9][0-9]*.png"):
-            image.unlink()
-        engine, execution = _convert(source, pdf, timeout=max(1, min(timeout, 120)))
-        record["renderer"] = engine
-        if execution.returncode or not pdf.is_file() or pdf.stat().st_size == 0:
-            raise RuntimeError("PDF export failed: " + (execution.stderr or execution.stdout)[-1200:])
-        record["pdf"] = str(pdf)
-        record["artifact_sha256"][pdf.name] = digest(pdf)
-        try:
-            import pymupdf
-        except ImportError:
-            record.update(status="pdf_created_png_unavailable",
-                          uncertainty="Install PyMuPDF for page count and PNG inspection.")
+        import fitz
+        with fitz.open(pdf) as pages:
+            count = len(Presentation(source).slides)
+            if len(pages) != count:
+                raise ValueError(f"PDF pages {len(pages)} != PPTX slides {count}")
+            for n, page in enumerate(pages, 1):
+                page.get_pixmap(matrix=fitz.Matrix(1.4, 1.4), alpha=False).save(
+                    str(dest / f"slide-{n:02}.png"))
+    except ImportError:
+        pass
+    return dict(status="rendered", pdf=str(pdf))
+
+
+def choose(layouts, page):
+    if "layout_index" in page:
+        return layouts[int(page["layout_index"])]
+    if page.get("role", "body").lower() in ("cover", "title"):
+        words = ("title", "cover")
+    elif page.get("visual"):
+        words = ("two content", "picture")
+    else:
+        words = ("title and content", "content")
+    for word in (*words, "blank"):
+        for layout in layouts:
+            if word in layout.name.lower():
+                return layout
+    return layouts[-1]
+
+
+def slot(slide, *types):
+    return max((s for s in slide.placeholders
+                if any(t in str(s.placeholder_format.type) for t in types)),
+               key=lambda s: (s.width or 0)*(s.height or 0), default=None)
+
+
+def put(tf, text, size=None, bold=None):
+    first = tf.paragraphs[0]
+    props = deepcopy(first._p.pPr)
+    style = deepcopy(first.runs[0]._r.rPr) if first.runs else None
+    tf.clear()
+    tf.word_wrap = True
+    for i, line in enumerate(text.split("\n")):
+        p = tf.add_paragraph() if i else tf.paragraphs[0]
+        if i and props is not None:
+            p._p.insert(0, deepcopy(props))
+        run = p.add_run()
+        if style is not None:
+            run._r.insert(0, deepcopy(style))
+        run.text = line
+        if size is not None:
+            run.font.size = Pt(size)
+        if bold is not None:
+            run.font.bold = bold
+
+
+def rect(box):
+    x, y, w, h = map(Inches, box)
+    if min(x, y) < 0 or min(w, h) <= 0:
+        raise ValueError(f"Invalid box {box}")
+    return x, y, w, h
+
+
+def dataset(spec):
+    data = CategoryChartData()
+    data.categories = spec["categories"]
+    for item in spec["series"]:
+        data.add_series(item["name"], item["values"])
+    return data
+
+
+def draw(shapes, kind, spec, box, base=None):
+    x, y, w, h = rect(box)
+    if kind == "image":
+        image = base / spec["path"]
+        with Image.open(image) as im:
+            ratio = im.width / im.height
+        if w / h > ratio:
+            x += int((w - h * ratio) / 2)
+            w = int(h * ratio)
         else:
-            with pymupdf.open(pdf) as document:
-                if len(document) != len(Presentation(source).slides):
-                    raise RuntimeError("PDF page count differs from editable deck")
-                for i, page in enumerate(document, 1):
-                    output = directory / f"slide-{i:02}.png"
-                    page.get_pixmap(matrix=pymupdf.Matrix(1.4, 1.4), alpha=False).save(output)
-                    record["pngs"].append(str(output))
-                    record["artifact_sha256"][output.name] = digest(output)
-            record["status"] = "rendered_pending_visual_review"
-    except Exception as failure:
-        record["error"] = str(failure)
-        save_json(result_path, record)
-        raise
-    save_json(result_path, record)
-    print(json.dumps(record))
+            y += int((h - w / ratio) / 2)
+            h = int(w / ratio)
+        shapes.add_picture(str(image), x, y, w, h)
+    elif kind == "table":
+        rows = spec["rows"]
+        table = shapes.add_table(len(rows), max(map(len, rows)), x, y, w, h).table
+        for i, row in enumerate(rows):
+            for j, value in enumerate(row):
+                put(table.cell(i, j).text_frame, str(value), 13 if i else 15, i == 0)
+    elif kind in ("bar", "line"):
+        chart_type = XL_CHART_TYPE.COLUMN_CLUSTERED if kind == "bar" else XL_CHART_TYPE.LINE_MARKERS
+        chart = shapes.add_chart(chart_type, x, y, w, h, dataset(spec)).chart
+        chart.has_legend = len(spec["series"]) > 1
+        if chart.has_legend:
+            chart.legend.include_in_layout = False
+        chart.value_axis.has_major_gridlines = True
+    else:
+        raise ValueError(f"Unsupported visual {kind}")
+
+
+def fill(slide, spec, W, H, themed, base):
+    shapes = slide.shapes
+    title = spec["title"]
+    header = slot(slide, "TITLE", "CENTER_TITLE")
+    if header is not None and themed:
+        put(header.text_frame, title)
+    else:
+        if header is None:
+            header = shapes.add_textbox(*rect([.55, .3, W-1.1, .75]))
+        put(header.text_frame, title, 26 if len(title) < 48 else 22, True)
+    body = spec.get("body", "")
+    if isinstance(body, list):
+        body = "\n".join(map(str, body))
+    visual = spec.get("visual")
+    if body:
+        cover = spec.get("role") in ("cover", "title")
+        b = slot(slide, "SUBTITLE") if cover else slot(slide, "BODY", "OBJECT", "CONTENT", "TEXT")
+        reused = b is not None and b._element is not header._element
+        if not reused:
+            b = shapes.add_textbox(*rect([.65, 1.45, (.42 if visual else .85)*W, H-2]))
+        elif visual and b.width/U > .58*W:
+            b.width = Inches(.42*W)
+        area = (b.width or 0)/U * ((b.height or 0)/U)
+        size = None if themed and reused else max(15, min(22, int(16 + area/7 - len(body)/95)))
+        put(b.text_frame, body, size)
+    if visual:
+        box = visual.get("box") or ([.5*W, 1.45, .43*W, H-2.25] if body
+                                    else [.85, 1.35, W-1.7, H-2.1])
+        draw(shapes, visual["type"], visual, box, base)
+        if visual.get("caption"):
+            x, y, w, h = box
+            cap = shapes.add_textbox(*rect([x, y+h+.04, w, .35]))
+            put(cap.text_frame, visual["caption"], 10)
+    notes, refs = spec.get("notes"), spec.get("evidence")
+    if notes or refs:
+        parts = [notes, "Sources: " + ", ".join(refs) if refs else None,
+                 "Transition: " + spec["transition"] if spec.get("transition") else None]
+        slide.notes_slide.notes_text_frame.text = "\n".join(filter(None, parts))
+
+
+def save(doc, output, report, key):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    doc.save(output)
+    report[key] = digest(output)
+    write(Path(str(output) + ".report.json"), report)
+
+
+def build(plan, output, template=None):
+    job = read(plan)
+    pages = job["slides"]
+    if not pages or (job.get("required_slides") and job["required_slides"] != len(pages)):
+        raise ValueError("Empty slides or slide count mismatch")
+    doc = Presentation(template)
+    if template:
+        ids = doc.slides._sldIdLst
+        for entry in list(ids):
+            doc.part.drop_rel(entry.rId)
+            ids.remove(entry)
+    else:
+        doc.slide_width, doc.slide_height = Inches(13.333), Inches(7.5)
+    log = []
+    for n, page in enumerate(pages, 1):
+        layout = choose(doc.slide_layouts, page)
+        slide = doc.slides.add_slide(layout)
+        fill(slide, page, doc.slide_width/U, doc.slide_height/U, template is not None, plan.parent)
+        log.append(dict(page=n, role=page.get("role"), title=page["title"],
+                        layout=layout.name, evidence=page.get("evidence", []),
+                        seconds=page.get("seconds"), visual_type=(page.get("visual") or {}).get("type")))
+    save(doc, output, dict(plan_sha256=digest(plan),
+                           template_sha256=digest(template) if template else None,
+                           pages=log), "deck_sha256")
+    return dict(status="built", slides=len(log), output=str(output))
+
+
+def unique(items, label):
+    if len(items) != 1:
+        raise ValueError(f"Expected exactly one {label}, got {len(items)}")
+    return items[0]
+
+
+def patch(tf, old, new):
+    if not old:
+        raise ValueError("Empty before")
+    hits = []
+    for para in tf.paragraphs:
+        text = "".join(r.text for r in para.runs)
+        if old in text:
+            hits.append((para, text))
+    para, text = unique(hits, "matching paragraph")
+    if text.count(old) != 1:
+        raise ValueError("Repeated text within paragraph")
+    left = text.index(old)
+    right = left + len(old)
+    pos = 0
+    for run in para.runs:
+        part = run.text
+        end = pos + len(part)
+        if part and pos < right and end > left:
+            prefix = part[:left-pos] + new if pos <= left else ""
+            run.text = prefix + part[right-pos:]
+        pos = end
+
+
+def edit(slide, action):
+    kind = action["type"]
+    if kind == "notes":
+        frame = slide.notes_slide.notes_text_frame
+        old = action.get("before")
+        if old and old not in frame.text:
+            raise ValueError("Stale notes")
+        frame.text = frame.text.replace(old, action["after"]) if old else action["after"]
+        return
+    if kind in ("add_table", "add_bar"):
+        draw(slide.shapes, kind[4:], action, action.get("box", [7, 1.6, 5, 4.5]))
+        return
+    targets = [s for i, s in enumerate(slide.shapes) if action.get("shape_index", i) == i]
+    if kind == "replace_text":
+        target = unique([s for s in targets if s.has_text_frame and action["before"] in s.text],
+                        "text shape")
+        patch(target.text_frame, action["before"], action["after"])
+    elif kind == "table_cell":
+        table = unique([s for s in targets if s.has_table], "table").table
+        cell = table.cell(action["row"], action["column"])
+        if cell.text != action["before"]:
+            raise ValueError("Stale cell")
+        patch(cell.text_frame, action["before"], action["after"])
+    elif kind == "chart_data":
+        chart = unique([s for s in targets if s.has_chart], "chart").chart
+        snapshot = {}
+        chart_info(chart, snapshot)
+        if snapshot != dict(categories=action["before_categories"], series=action["before_series"]):
+            raise ValueError("Stale chart snapshot")
+        if len(action["series"]) != len(snapshot["series"]):
+            raise ValueError("Cannot change series count")
+        chart.replace_data(dataset(action))
+    else:
+        raise ValueError(f"Unsupported action {kind}")
+
+
+def revise(source, edits, output):
+    if source.resolve() == output.resolve() or (output.exists() and source.samefile(output)):
+        raise ValueError("Start and destination must differ")
+    doc = Presentation(source)
+    actions = read(edits)
+    if not isinstance(actions, list):
+        raise TypeError("Expected an array of edits")
+    changes = []
+    for step, action in enumerate(actions, 1):
+        page = action["page"]
+        if not isinstance(page, int) or not 1 <= page <= len(doc.slides):
+            raise ValueError(f"Invalid page {page}")
+        try:
+            edit(doc.slides[page-1], action)
+        except Exception as error:
+            raise ValueError(f"Edit {step}, page {page}: {error}") from error
+        changes.append(dict(page=page, type=action["type"], evidence=action.get("evidence")))
+    save(doc, output, dict(start_sha256=digest(source), edits_sha256=digest(edits),
+                           changes=changes, slide_count=len(doc.slides)), "updated_sha256")
+    return dict(status="revised", changes=len(changes), output=str(output))
 
 
 def main():
-    cli = argparse.ArgumentParser(description=__doc__)
-    commands = {"inspect": inspect, "extract": extract, "build": build, "render": render}
-    modes = cli.add_subparsers(required=True, dest="mode")
-    for name in commands:
-        sub = modes.add_parser(name)
-        sub.add_argument("source")
-        sub.add_argument("target")
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    commands = parser.add_subparsers(required=True)
+    for name, fields in (("inspect", "source report"), ("build", "plan output"),
+                         ("revise", "source edits output"), ("render", "source dest")):
+        p = commands.add_parser(name, allow_abbrev=False)
+        for field in fields.split():
+            p.add_argument(field, type=Path)
         if name == "build":
-            sub.add_argument("--template", required=True)
-        if name == "render":
-            sub.add_argument("--timeout", type=int, default=120, help="maximum seconds for Office export (1–120)")
-    args = vars(cli.parse_args())
-    action = commands[args.pop("mode")]
-    source, target = args.pop("source"), args.pop("target")
-    action(source, target, **args)
+            p.add_argument("--template", type=Path)
+        p.set_defaults(operation=name)
+    params = vars(parser.parse_args())
+    action = globals()[params.pop("operation")]
+    print(json.dumps(action(**params), ensure_ascii=False))
 
 
 if __name__ == "__main__":
