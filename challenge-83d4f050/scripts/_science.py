@@ -17,7 +17,11 @@ def question(edge):
 
 def relation(raw, directness, label, opts, palette, aliases):
     """Keep direction, directness and evidential support as separate claims."""
-    sign = aliases.get(raw, raw)
+    if raw in {"phosphorylation","dephosphorylation","ubiquitination","acetylation","methylation","sumoylation"}:
+        sign = "modification"
+        if not opts.get("_with_ptm") or raw=="dephosphorylation":label=label or raw
+    else:
+        sign = aliases.get(raw, raw)
     support = str(opts.get('support') or '').lower().strip()
     if opts.get('conflict'):
         support = 'conflict'
@@ -117,7 +121,7 @@ def mismatch(edge, group):
 
 
 def audit(man, text, root, original):
-    result=dict(blockers=[],warnings=[],uncertainty=[],objects=[],scope='locator ranges and SVG encoding only')
+    result=dict(blockers=[],warnings=[],uncertainty=[],objects=[],scope='locator ranges, SVG encoding and explicitly bound cells; biological interpretation requires review')
     if original or not isinstance(man,dict):
         result['scope']='original editing or no Canvas manifest, verify against primary source'
         return result
@@ -133,7 +137,7 @@ def audit(man, text, root, original):
             if not isinstance(item,dict):
                 continue
             uid = str(item.get('id','?'))
-            row = {k:item[k] for k in ('id','source_ref','evidence','condition','support','declared_relation',
+            row = {k:item[k] for k in ('id','src','dst','label','kind','compartment','species','measurement','encoded_fill','log2fc','is_na','source_ref','evidence','condition','support','declared_relation',
                    'declared_directness','polarity','directness','membrane_id','original_center',
                    'anchor_axis','review_reason','conflict','noncausal','svg_id') if k in item}
             refs = item.get('source_ref')
@@ -148,6 +152,11 @@ def audit(man, text, root, original):
                     manual.append(uid)
                 elif state not in ('file','range'):
                     flag('SOURCE_LOCATOR',state+'; check file#Lrow or file.pdf#pN')
+            if role=="entity" and item.get("measurement"):
+                from _measurement import review
+                error=review(item,groups.get(item.get("svg_id")),root)
+                row["cell_verified"]=not error
+                if error:flag("CELL_MISMATCH",error)
             if item.get('review_reason'):
                 flag('REVIEW_EVIDENCE',item['review_reason'])
             status=str(item.get('support') or '').lower()

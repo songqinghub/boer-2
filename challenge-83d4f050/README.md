@@ -1,6 +1,20 @@
-# Bio-Pathway Figure Skill (v5.4.1, local revision R3-A)
+# Bio-Pathway Figure Skill (v5.4.1, revision G based on R3-A)
 
 A reusable agent skill for constructing and surgically editing publication-grade biological pathway diagrams, quantitative composites, and editable vector outputs from papers, tables, third-party SVGs, and `.drawio` XML files.
+
+## Revision G
+For new diagrams the editable groups carry source locators, endpoints, condition and quantitative values where supplied. The edit record maps IDs back to source data. These attributes describe the exported version. After manual changes regenerate or update them and recheck the underlying evidence. Existing native edits keep their original structure.
+
+Example for a UTF-8 table with columns `id,group,log2FC` and row `X,reference,0`. Use the standard build and audit commands below.
+```python
+import bio_canvas as bc
+c = bc.Canvas(width=800, height=360, quant_vlim=2)
+d = bc.measure("data.csv", {"id":"X", "group":"reference"}, "log2FC")
+c.add_node("x_ref", "X", 300, 180, condition="reference", **d)
+c.add_auto_legend()
+c.save("work/fig.svg", "work/manifest.json")
+```
+This illustrative zero uses the center color. An explicit NA uses hatching. Supply root= for a different input directory and missing= for the source's exact tokens. Only flat CSV/TSV with unique headers and one matching row are supported here. Numeric input must already be a signed measure in the plotted units. No imputation, conversion or significance testing is performed. Check edit_record.json under evidence_review.objects for the input digest, row, column, raw value and cell_verified. Matching a cell does not prove the selected comparison or the biological interpretation. The checker inspects Canvas attributes, not arbitrary CSS.
 
 ## What's New in `v5.4`
 

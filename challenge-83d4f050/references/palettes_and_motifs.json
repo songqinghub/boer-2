@@ -46,6 +46,8 @@
 "binding":{"color":"#4338CA","marker_start":"mk-binding","marker_end":"mk-binding","pullback":8.0,"en":"Binding","zh":"结合"},
 "recruitment":{"color":"#6D28D9","marker_end":"mk-recruitment","pullback":6.5,"en":"Recruitment","zh":"招募"},
 "translocation":{"color":"#0284C7","marker_end":"mk-translocation","pullback":5.5,"en":"Translocation","zh":"转运"},
+"degradation":{"color":"#9F1239","marker_end":"mk-degradation","pullback":9.5,"en":"Degradation","zh":"降解"},
+"modification":{"color":"#0F766E","marker_end":"mk-modification","pullback":9.5,"en":"Modification","zh":"修饰"},
 "cleavage":{"color":"#9A3412","marker_end":"mk-cleavage","pullback":9.5,"en":"Cleavage","zh":"裂解"},
 "unspecified":{"color":"#475569","marker_end":null,"pullback":2.5,"en":"Association","zh":"关联"}
 },

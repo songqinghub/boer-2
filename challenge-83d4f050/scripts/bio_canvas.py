@@ -35,11 +35,12 @@ _LALIAS={**{l:l for l in LAYERS},**{l[6:]:l for l in LAYERS},"background":"layer
   "annot":"layer-annotations","notes":"layer-annotations","mpl":"layer-matplotlib","charts":"layer-matplotlib","title":"layer-chrome"}
 _RDBU=((-1.0,"#2166AC"),(-0.75,"#4393C3"),(-0.5,"#92C5DE"),(-0.25,"#D1E5F0"),(0.0,"#F7F7F7"),
   (0.25,"#FDDBC7"),(0.5,"#F4A582"),(0.75,"#D6604D"),(1.0,"#B2182B"))
+from _measurement import measure
 _PALIAS={"tbar":"inhibition","blunt":"inhibition","repress":"inhibition","repression":"inhibition","inhibit":"inhibition",
-  "promote":"activation","activate":"activation","cleavage_degradation":"cleavage","degradation":"cleavage",
+  "promote":"activation","activate":"activation","cleavage_degradation":"cleavage",
   "transport":"translocation","reaction":"conversion","metabolic":"conversion","plain":"unspecified","none":"unspecified"}
 _MARKER_PULLBACK={"mk-activation":5.5,"mk-inhibition":4.8,"mk-catalysis":8.8,"mk-conversion":6.5,
-  "mk-rev-end":5.5,"mk-rev-start":5.5,"mk-binding":8.0,"mk-recruitment":6.5,"mk-translocation":5.5,"mk-cleavage":9.5}
+  "mk-rev-end":5.5,"mk-rev-start":5.5,"mk-binding":8.0,"mk-recruitment":6.5,"mk-translocation":5.5,"mk-modification":9.5,"mk-degradation":9.5,"mk-cleavage":9.5}
 _NA_T=frozenset({"","na","n/a","nan","nd","n.d.","null","none","missing","-","—","\u2212","缺失"})
 _HEX_R=re.compile(r"^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
 _PAL=None
@@ -49,7 +50,7 @@ _DCP={"fill":"#F8FAFC","stroke":"#CBD5E1","title":"#334155"}
 _DPTM={"fill":"#FEF3C7","stroke":"#D97706","text":"#92400E"}
 _AMAP={"cls":"class","sw":"stroke-width","sd":"stroke-dasharray","fo":"fill-opacity","so":"stroke-opacity",
   "slc":"stroke-linecap","slj":"stroke-linejoin","ms":"marker-start","me":"marker-end","ls":"letter-spacing"}
-_META_K=("condition","support","membrane_id","original_center","anchor_axis","declared_relation","declared_directness","noncausal","review_reason","entity_id","aliases","pval","confidence","evidence","weight","significance","size_scale")
+_META_K=("measurement","encoded_fill","condition","support","membrane_id","original_center","anchor_axis","declared_relation","declared_directness","noncausal","review_reason","entity_id","aliases","pval","confidence","evidence","weight","significance","size_scale")
 _hp=math.hypot
 def _q(a,b):return f"{a:.1f} {b:.1f}"
 def _exm(d):return {k:d[k] for k in _META_K if d.get(k) is not None}
@@ -103,12 +104,12 @@ def _cq(v,na=False):
   if v is None or isinstance(v,bool):return None,False
   if isinstance(v,str):
     if (s:=v.strip()).lower() in _NA_T:return None,True
-    v=s.replace("\u2212","-").replace("+","")
+    v=s.replace("\u2212","-")
   try:fv=float(v)
   except (TypeError,ValueError):return None,True
   return (None,True) if math.isnan(fv) or math.isinf(fv) else (fv,False)
 
-def _sgn(v,p=2):return f"{0.0:.{p}f}" if abs(v)<0.5*10**-p else (f"+{v:.{p}f}" if v>0 else f"\u2212{abs(v):.{p}f}")
+def _sgn(v,p=2):return f"{v:+.3g}" if 0<abs(v)<0.5*10**-p else f"{0.0:.{p}f}" if v==0 else (f"+{v:.{p}f}" if v>0 else f"\u2212{abs(v):.{p}f}")
 def _esc(t):return _xesc(str(t),{'"':"&quot;","'":"&#39;"})
 def _sid(r,px="el"):s=re.sub(r"[^A-Za-z0-9_.\-]","_",str(r or "").strip());return s if s and s[0].isalpha() else f"{px}_{s}"
 def _ka(kw):return "".join(f' {_AMAP.get(k,k)}="{v}"' for k,v in kw.items() if v is not None and v!="")
@@ -307,6 +308,8 @@ _MK={"mk-activation":("14 11 10.5 5.5",'<path d="M 1.2 1.2 L 13 5.5 L 1.2 9.8 L 
   "mk-rev-start":("13 10 3 5",'<path d="M 12 1.2 L 1 5 L 12 8.8 L 9.4 5 Z" fill="{c}"/>'),
   "mk-binding":("11 11 5.5 5.5",'<circle cx="5.5" cy="5.5" r="4" fill="{c}" stroke="#FFFFFF" stroke-width="1"/>'),
   "mk-recruitment":("16 12 12.5 6",'<path d="M 1.4 1.6 L 6.6 6 L 1.4 10.4 M 7.2 1.6 L 12.4 6 L 7.2 10.4" fill="none" stroke="{c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'),
+  "mk-degradation":("16 16 8 8",'<path d="M 2 2 L 14 14 M 2 14 L 14 2" stroke="{c}" stroke-width="2.6" fill="none"/>'),
+  "mk-modification":("16 16 8 8",'<path d="M 1 8 L 8 1 L 15 8 L 8 15 Z" fill="white" stroke="{c}" stroke-width="2"/>'),
   "mk-cleavage":("15 15 7.5 7.5",'<circle cx="7.5" cy="7.5" r="5.5" fill="#FFFFFF" stroke="{c}" stroke-width="2"/><path d="M 3.7 11.3 L 11.3 3.7" stroke="{c}" stroke-width="2" stroke-linecap="round"/>'),
   "mk-cofactor":("9 8 7.2 4",'<path d="M 1 1 L 8.2 4 L 1 7 L 2.8 4 Z" fill="{c}"/>')}
 
@@ -555,7 +558,7 @@ class Canvas:
   def _qs(self,lbl,sub,v,na):
     cb=f"{lbl} {sub or ''}";o=[cs] if sub and (cs:=re.sub(r"^\s*[·•]\s*|\s*[·•]\s*$","",str(sub).strip())) else []
     if na and not _NA_R.search(cb):o.append("NA")
-    elif v is not None and not _NUM_R.search(cb):o.append(f"{self.quant_label} {_sgn(v,2)}")
+    elif v is not None and not (self.quant_label.lower() in cb.lower() and _NUM_R.search(cb)):o.append(f"{self.quant_label} {_sgn(v,2)}")
     return o
 
   def add_node(self,nid,label,cx,cy,w=136,h=48,kind="protein",shape=None,sublabel=None,log2fc=None,is_na=False,
@@ -566,6 +569,7 @@ class Canvas:
     sh=sh if sh in ("rect","pill","ellipse","diamond","hex","complex") else "rect"
     if k not in self._uk:self._uk.append(k)
     v,na,fl,st,tc,sd=self._es(k,log2fc,is_na,fill,stroke)
+    if "measurement" in _extra:_extra["encoded_fill"]=fl
     if lof and not na:sd="5,3"
     ssv,ssna=_cq(size_scale);ss=max(0.85,min(1.35,ssv)) if ssv is not None and not ssna else 1.0
     fm,fs=round(max(12.2*self._sf,self._fmin+1.6),1),round(max(10.5*self._sf,self._fmin),1)
@@ -754,6 +758,18 @@ class Canvas:
     if wv is not None and not wna and wv>=0:
       self._ew_used=True;wrec=wv;self._ew_rng=(wv,wv) if self._ew_rng is None else (min(self._ew_rng[0],wv),max(self._ew_rng[1],wv));sw=round(1.5+2.5*min(1.0,wv),2)
     ns,sx,sy=self._ep(src);nd,dx,dy=self._ep(dst);cv,sm=float(curve or 0),str(style or "auto").lower();bp=lambda n,x,y,p:_bpt(n,x,y,p) if n else (x,y)
+    if sm=="auto" and not via and ns is not None and ns is nd and port_src==port_dst=="auto":
+      # Select an empty quadrant. Two distinct ports keep the regulatory end visible.
+      def loop(i):
+        a,b=((1,-1),(-1,-1),(1,1),(-1,1))[i]
+        x,y=sx+a*(ns["w"]/2+38),sy+b*(ns["h"]/2+38)
+        loss=100*int(not (14<x<self.width-14 and 24<y<self.height-14))
+        for n in self._nodes.values():
+          if n is ns:continue
+          if abs(n["cx"]-(sx+x)/2)<abs(x-sx)/2+n["w"]/2+8 and abs(n["cy"]-(sy+y)/2)<abs(y-sy)/2+n["h"]/2+8:loss+=10
+        offset=b*min(ns["h"]*.26,16)
+        return loss,i,[(x,sy+offset),(x,y),(sx,y)],("e" if a>0 else "w")+f":{offset/ns['h']}","n" if b<0 else "s"
+      _,_,via,port_src,port_dst=min(loop(i) for i in range(4))
     if sm=="auto" and cv==0 and not via and isinstance(src,str) and isinstance(dst,str) and any(e["src"]==dst and e["dst"]==src and e["curve"]==0 for e in self._edges.values()):cv=22.0
     if sm=="auto" and abs(cv)<=1e-6 and not via:cv=self._auto_curve(ns,sx,sy,nd,dx,dy,port_src,port_dst,{x for x in (src,dst) if isinstance(x,str)})
     pbe=_MARKER_PULLBACK.get(ec.get("marker_end") or "",2.5) if nd else 0;pbs=_MARKER_PULLBACK.get(ec.get("marker_start") or "",0) if ns and ec.get("marker_start") else 0
@@ -981,7 +997,7 @@ class Canvas:
     if self._has_na:nl="未测 / NA" if zh else "Not measured (NA)";tk.append((43+_mpx(nl,fs),lambda o,c,_l=nl:_rc(o,c-6.5,22,13,3,"url(#pat-na-hatch)","#475569",1.2,sd="4,2")+lt(o+27,c,_l)))
     if self._has_lof:ll="功能缺失 (LOF)" if zh else "Loss-of-function (LOF)";tk.append((36+_mpx(ll,fs),lambda o,c,_l=ll:_lof(o+7.5,c,6.8)+lt(o+19.5,c,_l)))
     for cd in list(self._up):
-      pl=f"修饰: {cd}" if zh else f"PTM: {cd}";pw=max(fs*1.8,_mpx(cd,fs,1)+12)
+      pl={"P":("Phosphorylation","磷酸化"),"Ub":("Ubiquitination","泛素化"),"Ac":("Acetylation","乙酰化")}.get(cd,(f"PTM: {cd}",f"修饰: {cd}"))[int(zh)];pw=max(fs*1.8,_mpx(cd,fs,1)+12)
       tk.append((pw+18+_mpx(pl,fs),lambda o,c,_d=cd,_l=pl,_w=pw:(lambda q:q[0]+lt(o+max(_w,q[1])+6,c,_l))(self._ptm(o+_w/2,c,_d,fs,0))))
     if self._ew_used:
       w0,w1=self._ew_rng;wl=("线宽: 低 — 高" if zh else "Width: low — high")+(f" ({w0:g}–{w1:g})" if w1>w0 else "")
@@ -1013,7 +1029,7 @@ class Canvas:
     na,em=self.palette["na_style"],self.palette["edges"];st="".join(f'<stop offset="{(p+1)*50:g}%" stop-color="{c}"/>' for p,c in _RDBU)
     df=[f'<linearGradient id="grad-rdbu-r" x1="0%" y1="0%" x2="100%" y2="0%">{st}</linearGradient>',
         f'<pattern id="pat-na-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="{na["bg"]}"/><line x1="0" y1="0" x2="0" y2="8" stroke="{na["stripe"]}" stroke-width="2.1" stroke-opacity="0.72"/></pattern>',
-        *(_mk_xml(f"mk-{k}",f"mk-{k}",em.get(k,_DED)["color"]) for k in ("activation","inhibition","catalysis","conversion","binding","recruitment","translocation","cleavage")),
+        *(_mk_xml(f"mk-{k}",f"mk-{k}",em.get(k,_DED)["color"]) for k in ("activation","inhibition","catalysis","conversion","binding","recruitment","translocation","cleavage","degradation","modification")),
         *(_mk_xml(m,m,em.get("reversible",_DED)["color"]) for m in ("mk-rev-start","mk-rev-end")),_mk_xml("mk-cofactor","mk-cofactor","#475569"),*self._cmk.values(),*self._bp.values(),*self._ed]
     ws,hs=f"{self.width:g}",f"{self.height:g}";bg=f'<rect id="canvas-bg" x="0" y="0" width="{ws}" height="{hs}" fill="{self.bg}"/>';el,cr,er=list(self._L["layer-edges"]),set(),list(self._erecs)
     if self._ew_rng and self._ew_rng[1]>1.0:
@@ -1032,10 +1048,19 @@ class Canvas:
     bl=[f'<g id="{l}">\n'+"\n".join(b)+"\n</g>" if (b:=[bg]+self._L[l] if l=="layer-bg" else el if l=="layer-edges" else self._L[l]) else f'<g id="{l}"/>' for l in LAYERS]
     svg=f'<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}" width="{ws}" height="{hs}" viewBox="0 0 {ws} {hs}">\n<defs>\n'+"\n".join(df)+"\n</defs>\n"+"\n".join(bl)+"\n</svg>\n"
     for tk,ch,nh in self._ct:svg=svg.replace(tk,nh if self._has_log2fc_context else ch)
+    # Attach nonprinting provenance to editable groups without rewriting XML or spans.
+    attrs={}
+    for obj in [*self._nodes.values(),*self._edges.values()]:
+      fields={k:obj[k] for k in ("source_ref","condition","entity_id","support","src","dst") if obj.get(k) is not None}
+      if obj.get("is_na") or obj.get("log2fc") is not None:
+        fields["value"]="NA" if obj.get("is_na") else obj["log2fc"]
+        fields["metric"]=self.quant_label
+      attrs[obj["svg_id"]]="".join(f' data-{k.replace("_","-")}="{_esc(v)}"' for k,v in fields.items())
+    svg=re.sub(r'<g id="([^"]+)"',lambda m:m[0]+attrs.get(m[1],""),svg)
     return svg.replace("\r\n","\n").replace("\r","\n")
 
   def to_manifest(self)->dict:
-    nk=("id","label","sublabel","kind","shape","cx","cy","w","h","compartment","species","log2fc","is_na","lof","ptm","conflict","source_ref");dr=self.default_source_ref
+    nk=("id","svg_id","label","sublabel","kind","shape","cx","cy","w","h","compartment","species","log2fc","is_na","lof","ptm","conflict","source_ref");dr=self.default_source_ref
     nl=[{**{k:n[k] for k in nk},"compartment":self._infer_comp(n),"source_ref":(n["source_ref"] if n["source_ref"] is not None else dr),**_exm(n)} for n in self._nodes.values()]
     el=[{**{k:e[k] for k in ("id","svg_id","src","dst","polarity","directness","label","ptm")},"midpoint":[round(e["mx"],1),round(e["my"],1)],"source_ref":(e["source_ref"] if e["source_ref"] is not None else dr),**_exm(e)} for e in self._edges.values()]
     lg,ep,dp="zh" if str(self.lang).lower().startswith("zh") else "en",self.palette["edges"],self.palette["directness"]

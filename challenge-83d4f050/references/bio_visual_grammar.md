@@ -16,6 +16,8 @@ Separate **polarity**, **directness**, and **PTM/LOF** onto independent visual a
 | `binding` | Filled circle / dot contact | Non-covalent assembly or receptor engagement |
 | `recruitment` | Open chevron | Relocation of a partner to a motif/scaffold |
 | `translocation` | Solid transport arrow | Movement of an unchanged entity across boundaries |
+| `modification` | Open diamond | Modification of target without implied activation. Use a specific badge if supported |
+| `degradation` | Terminal cross | Target lost by degradation, distinct from cleavage |
 | `cleavage` | Split break | Proteolytic or nucleolytic processing |
 | `unspecified` | Headless line | Associated pair with unresolved causal direction |
 
