@@ -49,7 +49,7 @@ _DCP={"fill":"#F8FAFC","stroke":"#CBD5E1","title":"#334155"}
 _DPTM={"fill":"#FEF3C7","stroke":"#D97706","text":"#92400E"}
 _AMAP={"cls":"class","sw":"stroke-width","sd":"stroke-dasharray","fo":"fill-opacity","so":"stroke-opacity",
   "slc":"stroke-linecap","slj":"stroke-linejoin","ms":"marker-start","me":"marker-end","ls":"letter-spacing"}
-_META_K=("condition","support","membrane_id","original_center","anchor_axis","declared_relation","declared_directness","noncausal","review_reason","entity_id","aliases","pval","confidence","evidence","weight","significance","size_scale")
+_META_K=("members","req_id","column","main_path","geometry","condition","support","membrane_id","original_center","anchor_axis","declared_relation","declared_directness","noncausal","review_reason","entity_id","aliases","pval","confidence","evidence","weight","significance","size_scale")
 _hp=math.hypot
 def _q(a,b):return f"{a:.1f} {b:.1f}"
 def _exm(d):return {k:d[k] for k in _META_K if d.get(k) is not None}
@@ -83,8 +83,10 @@ def _lum(c):r,g,b=_rgb(c,"#F7F7F7");u=lambda x:x/3294.6 if x<=10.31475 else ((x/
 _LD=_lum("#0F172A")
 
 def _best_text_color(hex_color:str)->str:
-  """Return '#FFFFFF' or '#0F172A' maximizing WCAG 2.x contrast."""
-  l=_lum(hex_color);return "#FFFFFF" if (1.05/(l+0.05))>((l+0.05)/(_LD+0.05)) else "#0F172A"
+  """Return '#FFFFFF' or a dark text color improving WCAG 2.x contrast."""
+  l=_lum(hex_color)
+  if max(1.05/(l+0.05),(l+0.05)/(_LD+0.05))<4.5:return "#000000"
+  return "#FFFFFF" if (1.05/(l+0.05))>((l+0.05)/(_LD+0.05)) else "#0F172A"
 
 def map_rdbu_r(val:float,vlim:float=3.5)->tuple[str,str]:
   """Map scalar to 9-stop ColorBrewer RdBu_r -> (fill_hex, text_hex)."""
@@ -363,6 +365,7 @@ class Canvas:
     self._sf=min(1.10,max(1.0,self.width/1320.0));self._fmin=min(13.4,round(max(12.2,self.width*4.75/510.24),1))
     self.palette=load_palette();self.font=self.palette["font_stack"].get("sans",FONT_STACK);self._fe=_esc(self.font)
     self._L={l:[] for l in LAYERS};self._cmk,self._bp,self._ed,self._ct={},{},[],[]
+    self._observations=[];self._bindings=[];self._scales=[];self._requirements={}
     self._nodes,self._edges={},{};self._pn,self._cp,self._og,self._mm,self._ch,self.decisions=[],[],[],[],[],[]
     self._uk,self._ue,self._up,self._lboxes,self._erecs,self._cboxes,self._mems=[],[],[],[],[],[],[]
     self._has_log2fc_context=self._has_na=self._has_lof=self._has_conflict=self._ew_used=self._has_sig=False
@@ -404,6 +407,10 @@ class Canvas:
     """Append raw SVG to semantic layer (accepts 'layer-badges' or shorthand 'badges')."""
     k=str(layer or "annotations").strip().lower()
     (self._ed if k=="defs" else self._L[_LALIAS.get(k,"layer-annotations")]).append(str(xml))
+  def require(self,req_id,description):
+    if not req_id or req_id in self._requirements:raise ValueError("duplicate or empty requirement")
+    self._requirements[req_id]=description
+
   def add_decision(self,text:str)->None:
     if s:=str(text or "").strip():self.decisions.append(s)
 
@@ -472,7 +479,7 @@ class Canvas:
     if letter:yb=y+(hdr-bh_l)/2;p.append(_rc(x+9,yb,bw_l,bh_l,4,"#0F172A")+self._tx(x+9+bw_l/2,yb+bh_l/2+lf*0.35,_esc(_flat(letter)[:3]),lf,"700","#FFFFFF","middle"))
     if title:f=min(pf,max(self._fmin,pf*max(40,x+w-tx-10)/max(_mpx(title,pf,1),1)));p.append(self._tx(tx,y+hdr*0.67,_rich(title,f),f,"700",tid=f"{sid}-title"))
     if hdr:p.append(_ln(x+1,y+hdr,x+w-1,y+hdr,"#E2E8F0"))
-    self._L["layer-panels"].append("".join(p)+"</g>");self._pn.append({"id":pid,"letter":letter,"title":title,"x":x,"y":y,"w":w,"h":h});self._tr(y+h);return (x+12,y+hdr+12,max(10,w-24),max(10,h-hdr-24))
+    self._L["layer-panels"].append("".join(p)+"</g>");self._pn.append({"id":pid,"svg_id":sid,"req_id":_extra.get("req_id"),"letter":letter,"title":title,"x":x,"y":y,"w":w,"h":h});self._tr(y+h);return (x+12,y+hdr+12,max(10,w-24),max(10,h-hdr-24))
 
   def add_compartment(self,cid,label,x,y,w,h,kind="cytosol",dashed=False,fill=None,stroke=None,**_extra):
     cf,sid,c=round(max(12.2,self._fmin),1),_sid(cid,"comp"),self.palette["compartments"].get(kind,_DCP);st=_safe_hex(stroke,c["stroke"]) if stroke else c["stroke"]
@@ -561,6 +568,12 @@ class Canvas:
   def add_node(self,nid,label,cx,cy,w=136,h=48,kind="protein",shape=None,sublabel=None,log2fc=None,is_na=False,
                lof=False,ptm=None,ptm_pos="ne",conflict=False,italic=None,auto_size=True,compartment=None,
                species="unknown",source_ref=None,fill=None,stroke=None,significance=None,size_scale=None,**_extra):
+    if "weight" in _extra:
+      import warnings
+      warnings.warn("weight is edge-only. Use size_scale for node dimensions.", UserWarning, stacklevel=2)
+    unknown=set(_extra)-set(_META_K)-{"in_"}
+    if unknown: raise TypeError("unknown node option(s): "+str(sorted(unknown)))
+    if log2fc is not None and is_na:raise ValueError("numeric and missing channels conflict")
     comp,k=_cm(_extra,compartment),str(kind or "protein").lower()
     sh=str(shape or self.palette["nodes"].get(k,_DND).get("shape","rect")).lower()
     sh=sh if sh in ("rect","pill","ellipse","diamond","hex","complex") else "rect"
@@ -746,6 +759,8 @@ class Canvas:
                port_src="auto",port_dst="auto",via=None,curve=0.0,stroke_w=2.2,color=None,source_ref=None,eid=None,
                weight=None,confidence=None,**_extra):
     pr,dk=str(polarity or "unspecified").strip().lower(),str(directness or "direct").strip().lower()
+    unknown=set(_extra)-set(_META_K)-{"conflict"}
+    if unknown:raise TypeError("unknown edge option(s): "+str(sorted(unknown)))
     _extra["_with_ptm"]=bool(ptm)
     pol,dk,label=_science.relation(pr,dk,label,_extra,self.palette,_PALIAS)
     self._eseq+=1;edge_id=str(eid or f"e{self._eseq}");sid,ec,dc=_sid(edge_id,"edge"),self.palette["edges"][pol],self.palette["directness"][dk]
@@ -799,7 +814,7 @@ class Canvas:
       self._L["layer-annotations"].append(self._ptm(px_,py_,str(ptm),pf)[0])
     elif dk=="hypothetical" and not (label and str(label).strip()):qf=self._fmin;qr=round(max(7.5,qf*0.68),1);self._L["layer-annotations"].append('<g class="edge-label">'+_ci(mx,my,qr,"#FFFFFF",col,1.1)+self._tx(mx,my+qf*0.34,"?",qf,"700",col,"middle")+"</g>")
     if (pol,dk) not in self._ue:self._ue.append((pol,dk))
-    self._edges[edge_id]={"id":edge_id,"svg_id":sid,"src":src if isinstance(src,str) else list(src),"dst":dst if isinstance(dst,str) else list(dst),"polarity":pol,"directness":dk,"label":label,"ptm":ptm,"mx":mx,"my":my,"tx":tx,"ty":ty,"len":elen,"curve":cv,"cat":[],"source_ref":(source_ref if source_ref is not None else self.default_source_ref),**_exm({**_extra,"weight":weight,"confidence":confidence})}
+    self._edges[edge_id]={"id":edge_id,"svg_id":sid,"main_path":sid+"-path","geometry":ds,"src":src if isinstance(src,str) else list(src),"dst":dst if isinstance(dst,str) else list(dst),"polarity":pol,"directness":dk,"label":label,"ptm":ptm,"mx":mx,"my":my,"tx":tx,"ty":ty,"len":elen,"curve":cv,"cat":[],"source_ref":(source_ref if source_ref is not None else self.default_source_ref),**_exm({**_extra,"weight":weight,"confidence":confidence})}
     return edge_id,(mx,my)
 
   def add_catalysis_to_edge(self,enzyme_id,target_edge_id,label=None,polarity="catalysis",style="curve",curve=0.0,source_ref=None,**_extra):
@@ -827,7 +842,7 @@ class Canvas:
     self._rec_e({eid,target_edge_id}|{x for x in (enzyme_id,ted["src"],ted["dst"]) if isinstance(x,str)},epts,ds,1.95)
     if label and str(label).strip():ctx,cty,_=_nv(p1[0]-p0[0],p1[1]-p0[1]);clx,cly,_=self._place_lbl(lx,ly,ctx,cty,elen,*self._hlm(str(label),ef)[2:]);self._L["layer-annotations"].append(self._hl(clx,cly,str(label),ef,col))
     if (pol,dk) not in self._ue:self._ue.append((pol,dk))
-    self._edges[eid]={"id":eid,"svg_id":sid,"src":enzyme_id,"dst":target_edge_id,"polarity":pol,"directness":dk,"label":label,"ptm":None,"mx":lx,"my":ly,"tx":u1x,"ty":u1y,"len":elen,"curve":cv,"cat":[],"source_ref":(source_ref if source_ref is not None else self.default_source_ref),**_exm(_extra)};return eid
+    self._edges[eid]={"id":eid,"svg_id":sid,"main_path":sid+"-path","geometry":ds,"src":enzyme_id,"dst":target_edge_id,"polarity":pol,"directness":dk,"label":label,"ptm":None,"mx":lx,"my":ly,"tx":u1x,"ty":u1y,"len":elen,"curve":cv,"cat":[],"source_ref":(source_ref if source_ref is not None else self.default_source_ref),**_exm(_extra)};return eid
 
   def add_cofactor_arc(self,target_edge_id,substrate,product,side="auto",radius=26.0,font_size=None,**_extra):
     if target_edge_id not in self._edges:raise KeyError(f"Unknown target_edge_id {target_edge_id!r}")
@@ -880,9 +895,29 @@ class Canvas:
       yc+=3
     self._L["layer-annotations"].append("".join(p)+"</g>");self._tr(y+uh+6);return uh
 
-  def add_diverging_bar_panel(self,x,y,w,h,items,title="Quantitative Summary",metric_label="NES",vlim=None,letter=None,show_balance=True,summary_bullets=None,**_extra):
+  def add_diverging_bar_panel(self,x,y,w,h,items,title="Quantitative Summary",metric_label="NES",vlim=None,letter=None,show_balance=False,summary_bullets=None,**_extra):
     pid,ps,fb=str(_extra.get("pid") or f"bar_{len(self._ch)+1}"),[],self._fmin
+    import figure_inputs as fi
+    items=list(items)
+    if set(_extra)-{"pid","req_id"}:raise TypeError("unknown chart option")
+    bound=any("datum" in it for it in items)
+    axis=_sid(pid,"bar")+"-zero"
+    if bound:
+      scale=items[0]["scale"]
+      if scale["midpoint"]!=0 or scale["domain"][1]<=0 or scale["mode"]=="absent" or scale["clipped"]:
+        raise ValueError("bars require a nonempty symmetric range covering all values; use nodes for NA-only or zero-only groups")
+      vlim=scale["domain"][1]
+      metric_label=scale["metric"]+(" ("+scale["unit"]+")" if scale["unit"] else "")
+      if any(it.get("sem_datum") for it in items):metric_label+=" ± SEM"
     for it in items:
+      if bound:
+        if set(it)-{"id","label","italic","datum","scale","sem_datum"}:raise TypeError("do not re-enter measured values")
+        d=it["datum"];sm=it.get("sem_datum")
+        fi.paint(d,scale)
+        if not it.get("id") or it["scale"]!=scale:raise ValueError("missing bar id or mixed scales")
+        if sm and (sm["state"]!="number" or sm["value"]<0 or sm["unit"]!=d["unit"] or "sem" not in sm["metric"].lower() or any(sm[k]!=d[k] for k in ("row_key","file","sheet","row","condition")) or d["value"] is None):raise ValueError("unverified SEM")
+        if abs(d["value"] or 0)+(sm["value"] if sm else 0)>vlim:raise ValueError("widen domain to include errors")
+        it=dict(it,value=d["value"],is_na=d["state"]=="na",sem=sm["value"] if sm else None)
       v,na=_cq(it.get("value"),bool(it.get("is_na",0)));sv,sn=_cq(it.get("sem"));pv,an=it.get("pval"),(_sgn(v,2) if v is not None and not na else "")
       if an and pv is not None:
         if isinstance(pv,str) and pv.strip():an+=f" {pv.strip()}"
@@ -921,18 +956,21 @@ class Canvas:
     lp=min(108,max((_mpx(r["an"],fb)+8 for r in vl if r["v"]<0 and abs(r["v"])+r["sm"]>al*0.45),default=8));rp=min(108,max((_mpx(r["an"],fb)+8 for r in vl if r["v"]>=0 and abs(r["v"])+r["sm"]>al*0.45),default=14))
     px0,pw=ix+lw+lp,max(72,iw-lw-lp-rp);zx=px0+pw/2;xof=lambda u:zx+u/al*pw/2;ftk=lambda tv:"0" if abs(tv)<1e-9 else f"+{tv:g}" if tv>0 else f"\u2212{abs(tv):g}"
     for fr in ((-1,0,1) if pw/4.0<max(_mpx(ftk(fr*al),fb) for fr in (-1,-0.5,0,0.5,1))+8 else (-1,-0.5,0,0.5,1)):
-      gx=xof(fr*al);p.append(_ln(gx,yt,gx,yt+ph,"#475569" if fr==0 else "#E2E8F0",1.2 if fr==0 else 0.9,sd=None if fr==0 else "3,3")+tx(gx,yt+ph+fb+3.5,ftk(fr*al),fb,fill="#475569",anc="middle"))
+      gx=xof(fr*al);p.append(_ln(gx,yt,gx,yt+ph,"#475569" if fr==0 else "#E2E8F0",1.2 if fr==0 else 0.9,id=axis if fr==0 else None,sd=None if fr==0 else "3,3")+tx(gx,yt+ph+fb+3.5,ftk(fr*al),fb,fill="#475569",anc="middle"))
     p.append(_ln(px0,yt+ph,px0+pw,yt+ph,"#94A3B8"));bh0=max(7.5,min(24,rh*0.60))
     for i,r in enumerate(ps):
+      ob=items[i];bid=_sid(pid+"-"+str(ob.get("id",i)),"bar")
+      p.append(f'<g id="{bid}">')
+      if bound:self._bindings.append(dict(svg_id=bid,kind="bar",datum=ob["datum"],scale=scale,zero=zx,pixels_per_unit=pw/(2*al),axis=axis,sem=ob.get("sem_datum"),chart=_sid(pid,"bar")+"-chart",label=r["lb"]))
       rcy=yt+(i+0.5)*rh;yl=_wrap(r["lb"],lw-8,fb,1)[:2]
       p.append("".join(tx(ix+lw-6,rcy+fb*(0.34 if len(yl)==1 else (-0.26 if j==0 else 1.02)),_rich(l,fb),fb,"600","#1E293B","end",r["it"]) for j,l in enumerate(yl)))
-      if r["na"]:self._has_na=True;p.append(_rc(zx-11,rcy-bh0*0.42,22,bh0*0.84,2,"url(#pat-na-hatch)","#64748B",0.9,sd="3,1.5")+tx(zx+15,rcy+fb*0.33,"NA",fb,"600","#64748B"));continue
-      v,sm,bt=r["v"],r["sm"],xof(r["v"]);fl,_=map_rdbu_r(v,al);p.append(_rc(zx if v>=0 else bt,rcy-bh0/2,max(1.5,abs(bt-zx)),bh0,2,fl,_dark(fl,0.25) if _lum(fl)<0.82 else "#64748B",0.8));tp=bt
+      if r["na"]:self._has_na=True;p.append(_rc(zx-11,rcy-bh0*0.42,22,bh0*0.84,2,"url(#pat-na-hatch)","#64748B",0.9,sd="3,1.5")+tx(zx+15,rcy+fb*0.33,"NA",fb,"600","#64748B")+"</g>");continue
+      v,sm,bt=r["v"],r["sm"],xof(r["v"]);fl,_=map_rdbu_r(v,al);p.append(_rc(zx if v>=0 else bt,rcy-bh0/2,abs(bt-zx),bh0,2,fl,_dark(fl,0.25) if _lum(fl)<0.82 else "#64748B",0.8));tp=bt
       if sm>1e-9:el_,er_,ch=xof(v-sm),xof(v+sm),min(4,bh0*0.34);p.append(_ln(el_,rcy,er_,rcy,"#FFFFFF",3.6,slc="round")+_pa(f"M {_q(el_,rcy)} L {_q(er_,rcy)} M {_q(el_,rcy-ch)} L {_q(el_,rcy+ch)} M {_q(er_,rcy-ch)} L {_q(er_,rcy+ch)}",st="#0F172A",sw=1.3,cap=0));tp=er_ if v>=0 else el_
       ax,anc,aw=(tp+6,"start",_mpx(r["an"],fb)) if v>=0 else (tp-6,"end",_mpx(r["an"],fb))
       if v<0 and ax-aw<ix+lw+1:ax,anc=zx+5,"start"
       elif v>=0 and ax+aw>ix+iw:ax,anc=zx-5,"end"
-      p.append(tx(ax,rcy+fb*0.33,_esc(r["an"]),fb,fill="#334155",anc=anc))
+      p.append(tx(ax,rcy+fb*0.33,_esc(r["an"]),fb,fill="#334155",anc=anc)+"</g>")
     ya=yt+ph+ax_h
     if use_bal:
       nt,np_,nn=len(vl),sum(r["v"]>0 for r in vl),sum(r["v"]<0 for r in vl);nna=len(ps)-nt;wn,wz,wp=iw*nn/nt,iw*(nt-np_-nn)/nt,iw*np_/nt
@@ -941,7 +979,7 @@ class Canvas:
     for b in bls:
       for li,l in enumerate(b):ya+=blh;p.append((_ci(ix+4,ya-fb*0.33,1.8,"#475569") if li==0 else "")+tx(ix+10.5,ya,_rich(l,fb),fb,fill="#334155"))
       ya+=2.5
-    self._L["layer-matplotlib"].append("".join(p)+"</g>");self._ch.append({"id":pid,"type":"diverging_bar","title":title,"n_items":len(ps),"axis_lim":al});self._tr(max(y+eh,ya+8));return (x,y,w,eh)
+    self._L["layer-matplotlib"].append("".join(p)+"</g>");self._ch.append({"id":pid,"type":"diverging_bar","title":title,"n_items":len(ps),"axis_lim":al,"svg_id":_sid(pid,"bar")+"-chart","req_id":_extra.get("req_id"),"bound":bound,"items":[_sid(pid+"-"+str(o.get("id",i)),"bar") for i,o in enumerate(items)]});self._tr(max(y+eh,ya+8));return (x,y,w,eh)
 
   def add_matplotlib_panel(self,fig,x,y,w,h,panel_id="mpl",letter=None,title=None,pad=8.0,**_extra):
     _ensure_mpl_dir();import matplotlib as mpl;sp=_sid(panel_id,"mpl")
@@ -954,7 +992,7 @@ class Canvas:
     self._ch.append({"id":panel_id,"type":"matplotlib","title":title or "","x":x,"y":y,"w":w,"h":h});self._tr(y+h);return (ex,ey,ew,eh)
 
   # --- Auto-legend & export ---
-  def add_auto_legend(self,x=24.0,y=None,w=None,lang=None,extra_items=None,show_italic_rule=True,**_extra):
+  def add_auto_legend(self,x=24.0,y=None,w=None,lang=None,extra_items=None,show_italic_rule=False,**_extra):
     tx=self._tx;lg,lw,fs,tk=("zh" if str(lang or self.lang).lower().startswith("zh") else "en"),(float(w) if w is not None else max(200,self.width-2*float(x))),round(max(10.6*self._sf,self._fmin),1),[]
     zh=lg=="zh";lt=lambda o,c,s:tx(o,c+fs*0.35,_esc(s),fs,fill="#1E293B")
     for pol,dk in self._ue:
@@ -964,7 +1002,7 @@ class Canvas:
     nk_items,seen_nk=[],{}
     for k in self._uk:
       nc=self.palette["nodes"].get(k,_DND);sh,lb=nc.get("shape","rect"),nc[lg];nf="#F8FAFC" if k=="process" else "#F1F5F9"
-      if self._has_log2fc_context:
+      if self._has_log2fc_context or self._bindings:
         vis=(sh,nf,"#64748B")
         if vis in seen_nk:
           if lb not in seen_nk[vis][3]:seen_nk[vis][3].append(lb)
@@ -978,7 +1016,7 @@ class Canvas:
     if self._has_log2fc_context:
       qw=_mpx(self.quant_label,fs,1);smin,smax=f"\u2212{self.quant_vlim:g}",f"+{self.quant_vlim:g}";gx0=qw+11+_mpx(smin,fs);tx1=gx0+85
       tk.append((tx1+_mpx(smax,fs)+16,lambda o,c,_q=qw,_g=gx0,_t1=tx1,_sn=smin,_sx=smax:tx(o,c+fs*0.34,_esc(self.quant_label),fs,"700","#1E293B")+tx(o+_q+6,c+fs*0.35,_sn,fs,fill="#475569")+_rc(o+_g,c-5,80,10,2,"url(#grad-rdbu-r)","#94A3B8",0.7)+_ln(o+_g+40,c-5.5,o+_g+40,c+6.5,"#475569",1)+tx(o+_g+40,c+fs+4.5,"0",fs,fill="#64748B",anc="middle")+tx(o+_t1,c+fs*0.35,_sx,fs,fill="#475569")))
-    if self._has_na:nl="未测 / NA" if zh else "Not measured (NA)";tk.append((43+_mpx(nl,fs),lambda o,c,_l=nl:_rc(o,c-6.5,22,13,3,"url(#pat-na-hatch)","#475569",1.2,sd="4,2")+lt(o+27,c,_l)))
+    if self._has_na:nl="来源标为 NA" if zh else "NA (source)";tk.append((43+_mpx(nl,fs),lambda o,c,_l=nl:_rc(o,c-6.5,22,13,3,"url(#pat-na-hatch)","#475569",1.2,sd="4,2")+lt(o+27,c,_l)))
     if self._has_lof:ll="功能缺失 (LOF)" if zh else "Loss-of-function (LOF)";tk.append((36+_mpx(ll,fs),lambda o,c,_l=ll:_lof(o+7.5,c,6.8)+lt(o+19.5,c,_l)))
     for cd in list(self._up):
       pl=f"修饰: {cd}" if zh else f"PTM: {cd}";pw=max(fs*1.8,_mpx(cd,fs,1)+12)
@@ -1005,7 +1043,11 @@ class Canvas:
       ox=x+14.0
       for wi,fn in row:p.append(fn(ox,ly+hy0+ri*rh_l));ox+=wi
     if show_italic_rule:p.append(tx(x+14,ly+lh-fs*0.55,_esc("斜体 = 基因符号；正体 = 蛋白 / 复合物 / 代谢物" if zh else "Italic = gene symbol; Upright = protein / complex / metabolite"),fs,fill="#64748B",it=1))
-    self._L["layer-legend"].append("".join(p)+"</g>");self._tr(ly+lh);return (float(x),ly,lw,lh)
+    self._L["layer-legend"].append("".join(p)+"</g>");self._tr(ly+lh)
+    if self._bindings:
+      import figure_inputs
+      figure_inputs.scale_legend(self)
+    return (float(x),ly,lw,lh)
 
   def to_svg(self)->str:
     """Assemble standalone UTF-8 LF-only SVG 1.1 with automatic quant fill neutralization."""
@@ -1035,22 +1077,22 @@ class Canvas:
     return svg.replace("\r\n","\n").replace("\r","\n")
 
   def to_manifest(self)->dict:
-    nk=("id","label","sublabel","kind","shape","cx","cy","w","h","compartment","species","log2fc","is_na","lof","ptm","conflict","source_ref");dr=self.default_source_ref
+    nk=("id","svg_id","label","sublabel","kind","shape","cx","cy","w","h","compartment","species","log2fc","is_na","lof","ptm","conflict","source_ref");dr=self.default_source_ref
     nl=[{**{k:n[k] for k in nk},"compartment":self._infer_comp(n),"source_ref":(n["source_ref"] if n["source_ref"] is not None else dr),**_exm(n)} for n in self._nodes.values()]
     el=[{**{k:e[k] for k in ("id","svg_id","src","dst","polarity","directness","label","ptm")},"midpoint":[round(e["mx"],1),round(e["my"],1)],"source_ref":(e["source_ref"] if e["source_ref"] is not None else dr),**_exm(e)} for e in self._edges.values()]
     lg,ep,dp="zh" if str(self.lang).lower().startswith("zh") else "en",self.palette["edges"],self.palette["directness"]
     lgi=([{"group":"edge","polarity":p,"directness":d,"label":ep[p][lg]+(f" ({dp[d][lg]})" if dp[d][lg] else "")} for p,d in self._ue]
          +[{"group":"node","kind":k,"label":self.palette["nodes"].get(k,_DND)[lg]} for k in self._uk]
          +([{"group":"quant","label":f"{self.quant_label} [-{self.quant_vlim:g}, +{self.quant_vlim:g}]"}] if self._has_log2fc_context else [])
-         +([{"group":"na","label":"Not measured (NA)"}] if self._has_na else [])+([{"group":"lof","label":"Loss-of-function (LOF)"}] if self._has_lof else [])
+         +([{"group":"na","label":"NA (source)"}] if self._has_na else [])+([{"group":"lof","label":"Loss-of-function (LOF)"}] if self._has_lof else [])
          +[{"group":"ptm","label":f"PTM: {cd}"} for cd in self._up]
          +([{"group":"edge_weight","label":f"Width: {self._ew_rng[0]:g}-{self._ew_rng[1]:g}"}] if self._ew_used else [])
          +([{"group":"conflict","label":"Data conflict / note"}] if self._has_conflict else []))
-    srf=[];[srf.append(s) for s in [*(str(x.get("source_ref") or "").strip() for x in nl+el)] if s and s not in srf]
+    srf=[];[srf.append(s) for s in [*(str(x.get("source_ref") or "").strip() for x in nl+el+self._observations+self._ch)] if s and s not in srf]
     ef={"three_axis":True,"quant_rdbu_r":self._has_log2fc_context,"na_hatch":self._has_na,"lof_cross":self._has_lof,"conflict_disclosed":self._has_conflict,"edge_weight":self._ew_used,"significance":self._has_sig,"italic_gene_rule":True}
     if any(_science.question(e) for e in self._edges.values()):
       lgi.append({"group":"support","label":"？ 表示推测或未确定" if lg=="zh" else "? = tentative or unresolved"})
-    return {"schema_version":"bio-canvas-manifest/v5.0","case_id":self.case_id,"title":self.title,"subtitle":self.subtitle,"lang":self.lang,"canvas":{"width":self.width,"height":self.height,"bg":self.bg},"quant":{"label":self.quant_label,"vlim":self.quant_vlim,"used":self._has_log2fc_context,"na_used":self._has_na},"source_refs":srf,"encoding_flags":ef,"legend_items":lgi,"panels":self._pn,"compartments":self._cp,"organelles":self._og,"membranes":self._mm,"entities":nl,"nodes":nl,"edges":el,"embedded_charts":self._ch,"decisions":list(self.decisions),"counts":{"nodes":len(nl),"entities":len(nl),"edges":len(el),"panels":len(self._pn),"compartments":len(self._cp),"organelles":len(self._og),"quant_nodes":sum(n["log2fc"] is not None for n in nl),"na_nodes":sum(n["is_na"] for n in nl),"lof_nodes":sum(n["lof"] for n in nl),"conflict_nodes":sum(n["conflict"] for n in nl)}}
+    return {"observations":self._observations,"requirements":self._requirements,"bindings":self._bindings,"scales":self._scales,"schema_version":"bio-canvas-manifest/v6.0","case_id":self.case_id,"title":self.title,"subtitle":self.subtitle,"lang":self.lang,"canvas":{"width":self.width,"height":self.height,"bg":self.bg},"quant":{"label":self.quant_label,"vlim":self.quant_vlim,"used":self._has_log2fc_context,"na_used":self._has_na},"source_refs":srf,"encoding_flags":ef,"legend_items":lgi,"panels":self._pn,"compartments":self._cp,"organelles":self._og,"membranes":self._mm,"entities":nl,"nodes":nl,"edges":el,"embedded_charts":self._ch,"decisions":list(self.decisions),"counts":{"nodes":len(nl),"entities":len(nl),"edges":len(el),"panels":len(self._pn),"compartments":len(self._cp),"organelles":len(self._og),"quant_nodes":sum(n["log2fc"] is not None for n in nl),"na_nodes":sum(n["is_na"] for n in nl),"lof_nodes":sum(n["lof"] for n in nl),"conflict_nodes":sum(n["conflict"] for n in nl)}}
 
   def save(self,svg_path,manifest_path=None):
     sp=Path(svg_path);sp.parent.mkdir(parents=True,exist_ok=True);sp.write_text(self.to_svg(),encoding="utf-8",newline="\n")

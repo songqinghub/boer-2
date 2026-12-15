@@ -94,10 +94,27 @@ def locate(ref, root, cache):
         return 'manual'
 
 
-def mismatch(edge, group):
+def _shape(e):
+    return (e.tag.split("}")[-1], sorted(e.attrib.items()), [_shape(c) for c in e])
+
+def mismatch(edge, group, groups=None, duplicates=()):
+
     if group is None:
         return 'missing SVG group'
-    path = group.find('{*}path')
+    uid=edge['svg_id']
+    want=edge.get('main_path',uid+'-path')
+    candidates=[p for p in group.findall('{*}path') if p.get('id')==want]
+    if want!=uid+'-path' or len(candidates)!=1 or uid in duplicates or want in duplicates:
+        return 'missing or duplicate main stroke '+want
+    path=candidates[0]
+    if edge.get('geometry') and path.get('d')!=edge['geometry']:return 'geometry or endpoints changed'
+    if any(p.get(k) for p in (path,group) for k in ('transform','style')) or any(
+        p.get('display')=='none' or p.get('visibility')=='hidden' or p.get('opacity')=='0' for p in (path,group)):
+        return 'hidden or restyled path'
+    for other in group.findall('{*}path'):
+        if other is not path and (other.get('stroke')!='#FFFFFF' or other.get('marker-start') or other.get('marker-end') or other.get('d')!=path.get('d')):
+            return 'ambiguous extra stroke'
+
     pol, dk = edge.get('polarity'), edge.get('directness')
     if path is None or not pol or group.get('data-polarity')!=pol:
         return 'relation or path mismatch'
@@ -110,6 +127,12 @@ def mismatch(edge, group):
                 return 'unexpected '+side+' marker'
         elif not re.fullmatch(r'url\(#mk-'+re.escape(kind)+r'(?:-[a-fA-F0-9]{6})?\)', value or ''):
             return 'check '+side+' marker for '+pol
+        elif groups is not None:
+            from bio_canvas import _mk_xml
+            mid=value[5:-1]
+            marker=groups.get(mid)
+            if marker is None or mid in duplicates or _shape(marker)!=_shape(ET.fromstring(_mk_xml(mid,'mk-'+kind,path.get('stroke')))):
+                return 'changed marker definition '+mid
     stroke = [float(v) for v in re.findall(r'(?:\d+\.?\d*|\.\d+)',path.get('stroke-dasharray',''))]
     if stroke != {'direct':[], 'indirect':[9,6], 'hypothetical':[2,5.5]}.get(dk):
         return 'check dash pattern'
@@ -125,17 +148,19 @@ def audit(man, text, root, original):
     cache, missing, manual = {}, [], []
     try:
         svg = ET.fromstring(text)
+        from collections import Counter
+        duplicates={k for k,n in Counter(e.get('id') for e in svg.iter() if e.get('id')).items() if n>1}
         groups = {e.get('id'):e for e in svg.iter() if e.get('id')}
     except ET.ParseError:
-        groups={}
-    for role, items in [('entity',man.get('entities') or man.get('nodes')),('edge',man.get('edges'))]:
+        groups={};duplicates=set()
+    for role, items in [('entity',man.get('entities') or man.get('nodes')),('edge',man.get('edges')),('observation',man.get('observations'))]:
         for item in (items if isinstance(items,list) else []):
             if not isinstance(item,dict):
                 continue
             uid = str(item.get('id','?'))
             row = {k:item[k] for k in ('id','source_ref','evidence','condition','support','declared_relation',
                    'declared_directness','polarity','directness','membrane_id','original_center',
-                   'anchor_axis','review_reason','conflict','noncausal','svg_id') if k in item}
+                   'anchor_axis','review_reason','conflict','noncausal','svg_id','src','dst','entity_id','req_id','target','measure','result','baseline','context') if k in item}
             refs = item.get('source_ref')
             row.update(role=role,locator_checks=[locate(x,root,cache) for x in (refs if isinstance(refs,list) and refs else [refs])])
             result['objects'].append(row)
@@ -156,7 +181,7 @@ def audit(man, text, root, original):
             if status in UNCERTAIN | UNRESOLVED or item.get('directness')=='hypothetical':
                 result['uncertainty'].append(uid+' '+(status or 'hypothetical')+' '+str(item.get('condition') or ''))
             if role=='edge' and 'svg_id' in item:
-                err=mismatch(item, groups.get(item['svg_id']))
+                err=mismatch(item, groups.get(item['svg_id']), groups, duplicates)
                 if err:
                     flag('GLYPH_MISMATCH',err)
     for code,ids in [('NO_SOURCE_REF',missing),('MANUAL_SOURCE_REF',manual)]:

@@ -6,3 +6,11 @@ The source is the `yourhoneypomelo-cell/bio-pathway-figure-skill` repository at 
 
 
 This revision uses independently written additions. Design influences include Xiasts, zzu-p2-03-bio-pathway-diagrams-skill, revision 2e62b3294a0341ea4cffab9b56865334dfe7dbd1, for biological and geometric review. No external helper is required.
+
+Local C derives from the R3-A copy above. New local work covers output transactions, main-stroke validation, measurement binding, scoped edits, handoff and examples. The local checks do not establish a platform outcome.
+
+Local D adds semantic composition and constrained label fitting. The local user-provided layout prototype informed the bounded ordering method.
+
+E adapts the local D branch. Changes cover event semantics, role alignment, observation tables, linked states, point charts and evidence records. No public version or score is claimed.
+
+F derives from local E. The condition-specific routing changes are independently written. Relevant public design references include werq123456/Biological-Mechanisms-and-Pathway-Mapping (770e88d8c62c80813da2dbe18f7cc3ac7d23b093) for obstacle-aware detours and Xiasts' geometric checking noted above. No external code, contest artifacts or example answers from those studies are bundled.
